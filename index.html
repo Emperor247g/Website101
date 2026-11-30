@@ -45,6 +45,18 @@
           <path d="M8 5v14M16 5v14" />
         </svg>
       </button>
+      <button id="btnFlip" class="icon-btn" type="button" data-tooltip="Black perspective" aria-label="Show black player perspective">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 8a8 8 0 0 1 13.7-3.1L20 7M20 4v3h-3" />
+          <path d="M20 16a8 8 0 0 1-13.7 3.1L4 17M4 20v-3h3" />
+        </svg>
+      </button>
+      <button id="btnLandscape" class="icon-btn" type="button" data-tooltip="Landscape view" aria-label="Switch to landscape view">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 9V5h4M21 15v4h-4M3 5l5 5M21 19l-5-5" />
+          <rect x="8" y="9" width="8" height="6" rx="1" />
+        </svg>
+      </button>
     </aside>
 
     <aside class="control-rail control-rail--right" aria-label="Assistance controls">
@@ -179,25 +191,12 @@
 
             <div id="onlineRoom" class="online-room">
               <div class="online-room-head">
-                <span>Your room</span>
-                <strong id="onlineRoomCode">------</strong>
+                <span>Room</span>
+                <strong id="room-code-display">------</strong>
               </div>
               <div class="online-room-meta">
                 <span>You play <strong id="onlineColor">White</strong></span>
                 <span>Opponent: <strong id="onlineOpponent">Waiting for opponent…</strong></span>
-              </div>
-              <div class="online-actions">
-                <button id="onlineCopy" class="button button--ghost button--compact" type="button">Copy invite</button>
-                <button id="onlineRematch" class="button button--ghost button--compact" type="button"
-                  disabled>Rematch</button>
-              </div>
-              <button id="onlineLeave" class="button button--ghost button--compact" type="button">Leave room</button>
-            </div>
-
-            <div class="online-room" id="roomTools">
-              <div class="online-room-head">
-                <span>Database room</span>
-                <strong id="room-code-display">------</strong>
               </div>
               <p class="field-hint">Create a room to invite a friend, or join with their room code.</p>
               <div class="online-actions">
@@ -213,11 +212,13 @@
                 <button id="copy-room-code-btn" class="button button--ghost button--compact" type="button">Copy
                   code</button>
               </div>
-              <div id="created-room" class="online-room-meta" hidden>
-                <span>Created room ready</span>
+              <div class="online-actions">
+                <button id="onlineRematch" class="button button--ghost button--compact" type="button"
+                  disabled>Rematch</button>
+                <button id="onlineLeave" class="button button--ghost button--compact" type="button"
+                  disabled>Leave room</button>
               </div>
-              <p class="menu-note" id="room-status" aria-live="polite">Use the database buttons to create or join a
-                room.</p>
+              <p class="menu-note" id="room-status" aria-live="polite">Create a room or enter a friend's code to join.</p>
             </div>
 
             <p class="menu-note" id="onlineNote">Database rooms save game state through Supabase. Undo and pause are
@@ -326,8 +327,8 @@
           </section>
           <section>
             <h3>Multi-jumps</h3>
-            <p>If a capture can continue, the same piece remains selected and you must choose another valid jump. You
-              cannot switch pieces mid-sequence.</p>
+            <p>If a capture can continue, the same piece remains selected. You can tap each landing square in turn, or
+              tap the highlighted final square to play the whole sequence at once. The animation still shows every jump.</p>
             <h3>King promotion</h3>
             <p>When a piece reaches the far row, it becomes a king and receives a raised metallic red crown. A newly
               crowned king may continue a capture sequence.</p>

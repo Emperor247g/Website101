@@ -58,7 +58,6 @@ function configureOnlineUI() {
   if (supabaseConfigured()) {
     if (serverField) serverField.hidden = true;
     if (serverLabel) serverLabel.hidden = true;
-    if (els.onlineConnect) els.onlineConnect.hidden = true;
     if (hint) hint.textContent = 'Online rooms use Supabase Realtime — no server URL is needed.';
     if (els.onlineNote) {
       els.onlineNote.textContent = 'Moves are validated by the room host. Undo and pause are not available in online matches.';
@@ -66,7 +65,6 @@ function configureOnlineUI() {
   } else {
     if (serverField) serverField.hidden = false;
     if (serverLabel) serverLabel.hidden = false;
-    if (els.onlineConnect) els.onlineConnect.hidden = false;
     if (hint) hint.textContent = ONLINE_SERVER_HINT;
   }
 }
@@ -146,6 +144,8 @@ const ui = {
   thinking: false,
   hintThinking: false,
   paused: false,
+  viewFlipped: false,
+  landscapeView: false,
   menuOpen: false,
   dialogOpen: false,
   gameOverShown: false,
@@ -155,6 +155,8 @@ const ui = {
   netConnecting: false,
   pendingMove: null,
   optimisticMove: null,
+  moveConfirmation: null,
+  hopAnimating: false,
   rematchRequested: false,
   aiToken: 0,
   actionToken: 0,
@@ -183,6 +185,8 @@ const els = {
   btnMenu: $('#btnMenu'),
   btnRestart: $('#btnRestart'),
   btnPause: $('#btnPause'),
+  btnFlip: $('#btnFlip'),
+  btnLandscape: $('#btnLandscape'),
   btnUndo: $('#btnUndo'),
   btnInfo: $('#btnInfo'),
   btnHint: $('#btnHint'),
@@ -220,15 +224,11 @@ const els = {
   onlineSection: $('#onlineSection'),
   onlineServer: $('#onlineServer'),
   onlineNickname: $('#onlineNickname'),
-  onlineCreate: $('#onlineCreate'),
-  onlineConnect: $('#onlineConnect'),
-  onlineCode: $('#onlineCode'),
-  onlineJoin: $('#onlineJoin'),
   onlineRoom: $('#onlineRoom'),
-  onlineRoomCode: $('#onlineRoomCode'),
+  roomCodeDisplay: $('#room-code-display'),
+  roomCodeInput: $('#room-code-input'),
   onlineColor: $('#onlineColor'),
   onlineOpponent: $('#onlineOpponent'),
-  onlineCopy: $('#onlineCopy'),
   onlineRematch: $('#onlineRematch'),
   onlineLeave: $('#onlineLeave'),
   onlineStatusValue: $('#onlineStatusValue'),
@@ -264,7 +264,7 @@ function isHumanTurn() {
 }
 
 function isBlocked() {
-  return ui.busy || ui.thinking || ui.hintThinking || ui.paused || ui.menuOpen || ui.dialogOpen || ui.netConnecting;
+  return ui.busy || ui.hopAnimating || ui.thinking || ui.hintThinking || ui.paused || ui.menuOpen || ui.dialogOpen || ui.netConnecting;
 }
 
 function canInteract() {
@@ -273,18 +273,36 @@ function canInteract() {
 
 function getOptionsFor(index) {
   if (index === null || index === undefined) return [];
-  const seen = new Map();
-  for (const move of game.getLegalMoves()) {
-    if (move.from !== index) continue;
+  const moves = game.getLegalMoves().filter((move) => move.from === index);
+  const firstSteps = new Map();
+  const terminalSteps = new Map();
+
+  // Keep every first landing square so players can still tap one jump at a
+  // time. Terminal rings are added only when they do not duplicate a first
+  // hop; those let a player tap the end of a whole capture sequence.
+  for (const move of moves) {
     const segment = move.segments[0];
-    if (!seen.has(segment.to)) {
-      seen.set(segment.to, {
-        index: segment.to,
-        capture: segment.capture !== null,
+    if (!segment || firstSteps.has(segment.to)) continue;
+    firstSteps.set(segment.to, {
+      index: segment.to,
+      capture: segment.capture !== null,
+      terminal: false,
+    });
+  }
+
+  for (const move of moves) {
+    if (move.segments.length < 2 || firstSteps.has(move.to)) continue;
+    if (!terminalSteps.has(move.to)) {
+      terminalSteps.set(move.to, {
+        index: move.to,
+        capture: true,
+        terminal: true,
+        move,
       });
     }
   }
-  return [...seen.values()];
+
+  return [...firstSteps.values(), ...terminalSteps.values()];
 }
 
 function cloneLastMove(lastMove) {
@@ -335,34 +353,31 @@ function updateOnlineUI() {
   els.onlineRoom.hidden = false;
   els.onlineColor.textContent = ui.net?.color === BLACK ? 'Black' : 'White';
   if (inRoom) {
-    els.onlineRoomCode.textContent = formatRoomCode(ui.net.code);
+    els.roomCodeDisplay.textContent = formatRoomCode(ui.net.code);
     if (ui.net.opponentConnected === false) {
       els.onlineOpponent.textContent = ui.net.myConnected ? 'Opponent disconnected' : 'Waiting to reconnect…';
     } else {
       els.onlineOpponent.textContent = ui.net.opponentNickname || 'Waiting for opponent…';
     }
   } else {
-    els.onlineRoomCode.textContent = '------';
+    els.roomCodeDisplay.textContent = '------';
     els.onlineOpponent.textContent = 'Waiting for opponent…';
   }
 
   const canUseRoom = inRoom && ui.net.connected;
-  els.onlineCopy.disabled = !canUseRoom;
   els.onlineRematch.disabled = !canUseRoom || game?.status === 'playing';
   els.onlineLeave.disabled = !inRoom;
-  if (els.onlineCreate) els.onlineCreate.disabled = ui.netConnecting;
-  if (els.onlineJoin) els.onlineJoin.disabled = ui.netConnecting || !els.onlineCode.value.trim();
 
   if (ui.mode !== 'online') {
     els.onlineNote.textContent = 'Choose Play Online to see your online match status.';
   } else if (supabaseConfigured()) {
     els.onlineNote.textContent = inRoom
       ? 'Moves are validated by the room host. Undo and pause are not available online.'
-      : 'Create or join a room in the Database room panel below.';
+      : 'Create or join a room with the controls above.';
   } else if (!ui.net?.url) {
     els.onlineNote.textContent = 'Enter the WebSocket server URL to connect.';
   } else if (!inRoom) {
-    els.onlineNote.textContent = 'Create or join a room in the Database room panel below.';
+    els.onlineNote.textContent = 'Create or join a room with the controls above.';
   } else {
     els.onlineNote.textContent = 'Moves are validated by the server. Undo and pause are not available online.';
   }
@@ -409,14 +424,18 @@ function updateUI() {
       instruction = 'A moment';
     } else if (game.forcedFrom !== null) {
       statusText = 'Continue capture';
-      instruction = 'Same piece, another jump';
+      instruction = 'Same piece — final ring or next jump';
     } else if (game.currentPlayer === ui.net.color) {
       statusText = 'Your turn';
       const captureAvailable = game.getLegalMoves().some((move) => move.captureCount > 0);
       if (ui.selected !== null) {
-        instruction = ui.destinations.some((destination) => destination.capture)
-          ? 'Captures are compulsory — choose a jump'
-          : 'Choose a destination';
+        if (ui.destinations.some((destination) => destination.terminal)) {
+          instruction = 'Tap the final ring or jump one step at a time';
+        } else {
+          instruction = ui.destinations.some((destination) => destination.capture)
+            ? 'Captures are compulsory — choose a jump'
+            : 'Choose a destination';
+        }
       } else {
         instruction = captureAvailable ? 'Captures are compulsory' : 'Select a piece to begin';
       }
@@ -448,7 +467,7 @@ function updateUI() {
     instruction = 'A moment';
   } else if (game.forcedFrom !== null) {
     statusText = 'Continue capture';
-    instruction = 'Same piece, another jump';
+    instruction = 'Same piece — final ring or next jump';
   } else if (isAiTurn()) {
     statusText = 'Computer turn';
     instruction = 'Preparing to move';
@@ -456,18 +475,26 @@ function updateUI() {
     statusText = 'Your turn';
     const captureAvailable = game.getLegalMoves().some((move) => move.captureCount > 0);
     if (ui.selected !== null) {
-      instruction = ui.destinations.some((destination) => destination.capture)
-        ? 'Captures are compulsory — choose a jump'
-        : 'Choose a destination';
+      if (ui.destinations.some((destination) => destination.terminal)) {
+        instruction = 'Tap the final ring or jump one step at a time';
+      } else {
+        instruction = ui.destinations.some((destination) => destination.capture)
+          ? 'Captures are compulsory — choose a jump'
+          : 'Choose a destination';
+      }
     } else {
       instruction = captureAvailable ? 'Captures are compulsory' : 'Select a piece to begin';
     }
   } else {
     statusText = `${playerName}'s turn`;
     if (ui.selected !== null) {
-      instruction = ui.destinations.some((destination) => destination.capture)
-        ? 'Choose a jump'
-        : 'Choose a destination';
+      if (ui.destinations.some((destination) => destination.terminal)) {
+        instruction = 'Tap the final ring or jump one step at a time';
+      } else {
+        instruction = ui.destinations.some((destination) => destination.capture)
+          ? 'Choose a jump'
+          : 'Choose a destination';
+      }
     } else {
       instruction = 'Select a piece to begin';
     }
@@ -592,7 +619,11 @@ function handleSquareClick(index) {
 
   const destination = ui.destinations.find((entry) => entry.index === index);
   if (destination) {
-    performStep(ui.selected, index);
+    if (destination.terminal && destination.move?.segments.length > 1) {
+      performFullMove(destination.move);
+    } else {
+      performStep(ui.selected, index);
+    }
     return;
   }
 
@@ -665,9 +696,17 @@ function cancelHover() {
 
 /* ----------------------------- Online play ----------------------------- */
 
+function settleOnlineConfirmation(ok = false, version = null) {
+  const pending = ui.moveConfirmation;
+  if (!pending || (version !== null && pending.version !== version)) return;
+  ui.moveConfirmation = null;
+  pending.resolve(Boolean(ok));
+}
+
 function applyAuthoritativeState(state, version) {
   if (!state || !Array.isArray(state.board) || state.board.length !== 64) return;
 
+  settleOnlineConfirmation(false);
   ui.actionToken += 1;
   clearTimeout(ui.gameOverTimer);
   game.reset();
@@ -685,6 +724,7 @@ function applyAuthoritativeState(state, version) {
 
   ui.netVersion = Number.isFinite(Number(version)) ? Number(version) : 0;
   ui.busy = false;
+  ui.hopAnimating = false;
   ui.pendingMove = null;
   ui.optimisticMove = null;
   ui.thinking = false;
@@ -732,6 +772,7 @@ function applyOnlineStep(message) {
   if (optimistic && matched) {
     // Already applied and animated locally when the move was sent; only the
     // authoritative version/players need reconciling. No second animation.
+    settleOnlineConfirmation(true, version);
     ui.optimisticMove = null;
     ui.netVersion = version;
     ui.busy = false;
@@ -746,6 +787,7 @@ function applyOnlineStep(message) {
   if (optimistic && message.state) {
     // The host applied a different step than the one previewed locally.
     // Discard the preview and adopt the authoritative snapshot.
+    settleOnlineConfirmation(false);
     ui.optimisticMove = null;
     ui.pendingMove = null;
     applyAuthoritativeState(message.state, version);
@@ -786,7 +828,7 @@ function applyOnlineStep(message) {
     ui.destinations = getOptionsFor(to);
     scene.setSelection(to);
     scene.setDestinations(ui.destinations);
-    toast('Capture continues — jump again', { gold: true });
+    toast('Capture continues — jump again or tap the final ring', { gold: true });
   } else {
     clearSelection();
   }
@@ -876,6 +918,7 @@ function handleOnlineEvent(message) {
       break;
     case 'error':
       ui.netConnecting = false;
+      settleOnlineConfirmation(false);
       if (ui.pendingMove || ui.optimisticMove) {
         ui.pendingMove = null;
         ui.optimisticMove = null;
@@ -958,20 +1001,6 @@ async function connectOnline(action = 'connect', code = '', databaseRoom = null)
   }
 }
 
-function createOnlineRoom() {
-  connectOnline('create');
-}
-
-function joinOnlineRoom(code = '') {
-  const clean = code || formatRoomCode(els.onlineCode?.value || '');
-  if (clean.length !== 6) {
-    toast('Room codes are six characters');
-    els.onlineCode?.focus();
-    return;
-  }
-  connectOnline('join', clean);
-}
-
 function leaveOnlineRoom({ silent = false } = {}) {
   if (!ui.net) return;
   ui.net.leaveRoom();
@@ -983,24 +1012,80 @@ function leaveOnlineRoom({ silent = false } = {}) {
   if (!silent) toast('You left the room');
 }
 
-async function copyInviteLink() {
-  if (!ui.net?.code) return;
-  try {
-    const url = new URL(location.href);
-    url.searchParams.set('room', formatRoomCode(ui.net.code));
-    if (!supabaseConfigured() && ui.net.url) url.searchParams.set('server', ui.net.url);
-    await navigator.clipboard.writeText(url.toString());
-    toast('Invite link copied', { gold: true });
-  } catch {
-    if (!els.onlineCode) return;
-    els.onlineCode.value = formatRoomCode(ui.net.code);
-    els.onlineCode.focus();
-    els.onlineCode.select();
-    toast('Room code selected — copy it to invite a friend');
+async function performFullMove(move) {
+  if (!canInteract()) return;
+  const from = game.forcedFrom ?? ui.selected;
+  if (move?.from !== from || !Array.isArray(move.segments) || move.segments.length < 2) {
+    sound.invalid();
+    toast('That capture sequence is no longer available');
+    updateUI();
+    return;
   }
+
+  if (ui.mode === 'online') {
+    if (!ui.net?.inRoom) {
+      toast('Create or join an online room first');
+      updateUI();
+      return;
+    }
+    if (!ui.net.connected) {
+      toast('Reconnecting to the game server — try again in a moment');
+      updateUI();
+      return;
+    }
+
+    // The online protocol confirms one hop at a time. Send the full path in
+    // order, waiting for each confirmation and animation before the next hop.
+    for (const segment of move.segments) {
+      if (game.status !== 'playing' || !isHumanTurn() || ui.busy) return;
+      const accepted = await performStep(segment.from, segment.to, { awaitAnimation: true });
+      if (!accepted) return;
+    }
+    return;
+  }
+
+  const token = ++ui.actionToken;
+  const result = game.playFullMove(move);
+  if (!result.ok) {
+    sound.invalid();
+    toast(result.reason || 'Illegal move');
+    updateUI();
+    return;
+  }
+
+  clearHint();
+  ui.busy = true;
+  clearSelection();
+  scene.setLastMove(game.lastMove);
+  updateUI();
+
+  await scene.animateMove(result.move, {
+    onSegmentStart: (segment) => {
+      if (segment.capture !== null) sound.capture();
+      else sound.move();
+      if (segment.promoted) {
+        window.setTimeout(() => {
+          if (token === ui.actionToken) sound.promote();
+        }, 340);
+      }
+    },
+  });
+
+  if (token !== ui.actionToken) return;
+
+  scene.setLastMove(game.lastMove);
+  ui.busy = false;
+  clearSelection();
+  updateUI();
+
+  if (game.status !== 'playing') {
+    handleGameOver();
+    return;
+  }
+  if (isAiTurn()) scheduleAI(120);
 }
 
-async function performStep(from, to) {
+async function performStep(from, to, { awaitAnimation = false } = {}) {
   if (!canInteract()) return;
   const option = ui.destinations.find((entry) => entry.index === to);
   if (!option) {
@@ -1024,15 +1109,22 @@ async function performStep(from, to) {
     const token = ui.actionToken;
     clearHint();
 
+    let resolveConfirmation;
+    const confirmation = new Promise((resolve) => {
+      resolveConfirmation = resolve;
+      ui.moveConfirmation = { version: ui.netVersion + 1, from, to, resolve };
+    });
+
     // Animate locally before the host confirms so the piece responds to the
     // tap immediately. The host result remains authoritative; if it differs
     // or the request fails, applyOnlineStep()/the error handler reconcile it.
     const optimistic = game.step(from, to);
     if (!optimistic.ok) {
+      if (ui.moveConfirmation?.resolve === resolveConfirmation) ui.moveConfirmation = null;
       sound.invalid();
       toast(optimistic.reason || 'Illegal move');
       updateUI();
-      return;
+      return false;
     }
 
     ui.busy = true;
@@ -1056,7 +1148,7 @@ async function performStep(from, to) {
       scene.setDestinations(ui.destinations);
     }
 
-    scene.animateStep({
+    const animation = scene.animateStep({
       from,
       to,
       capture: optimistic.capture,
@@ -1066,7 +1158,15 @@ async function performStep(from, to) {
     }).catch(() => {});
 
     ui.net.sendMove(from, to);
-    return;
+    if (!awaitAnimation) return confirmation;
+
+    ui.hopAnimating = true;
+    try {
+      const [confirmed] = await Promise.all([confirmation, animation]);
+      return confirmed;
+    } finally {
+      ui.hopAnimating = false;
+    }
   }
 
   const token = ++ui.actionToken;
@@ -1114,7 +1214,7 @@ async function performStep(from, to) {
     scene.setDestinations(ui.destinations);
     sound.select();
     updateUI();
-    toast('Capture continues — jump again', { gold: true });
+    toast('Capture continues — jump again or tap the final ring', { gold: true });
     return;
   }
 
@@ -1461,6 +1561,8 @@ function handleGameOver() {
 
 function resetGame({ announce = true, closeOverlays = true } = {}) {
   ui.actionToken += 1;
+  settleOnlineConfirmation(false);
+  ui.hopAnimating = false;
   cancelAi();
   ui.aiToken += 1;
   clearTimeout(ui.gameOverTimer);
@@ -1608,22 +1710,6 @@ function bindEvents() {
     connectOnline(detail.action, code, { code, data: detail.room || null });
   });
 
-  els.onlineCreate?.addEventListener('click', () => {
-    sound.ui();
-    createOnlineRoom();
-  });
-  els.onlineConnect?.addEventListener('click', () => {
-    sound.ui();
-    connectOnline('connect');
-  });
-  els.onlineJoin?.addEventListener('click', () => {
-    sound.ui();
-    joinOnlineRoom();
-  });
-  els.onlineCopy?.addEventListener('click', () => {
-    sound.ui();
-    copyInviteLink();
-  });
   els.onlineRematch?.addEventListener('click', () => {
     sound.ui();
     if (!ui.net?.inRoom) return;
@@ -1646,22 +1732,6 @@ function bindEvents() {
     updateUI();
   });
   els.onlineNickname?.addEventListener('change', () => saveOnlinePrefs({ nickname: els.onlineNickname.value.trim() }));
-  els.onlineCode?.addEventListener('input', () => {
-    els.onlineCode.value = els.onlineCode.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-    updateUI();
-  });
-  els.onlineCode?.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      joinOnlineRoom();
-    }
-  });
-  els.onlineServer?.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      createOnlineRoom();
-    }
-  });
 
   els.btnRestart.addEventListener('click', () => {
     sound.ui();
@@ -1676,6 +1746,24 @@ function bindEvents() {
     sound.ui();
     if (ui.paused) resumeGame();
     else pauseGame();
+  });
+  els.btnFlip.addEventListener('click', () => {
+    sound.ui();
+    const flipped = scene.flipPerspective();
+    ui.viewFlipped = flipped;
+    els.btnFlip.classList.toggle('is-active', flipped);
+    els.btnFlip.dataset.tooltip = flipped ? 'White perspective' : 'Black perspective';
+    els.btnFlip.setAttribute('aria-label', flipped ? 'Show white player perspective' : 'Show black player perspective');
+    toast(flipped ? 'Viewing from Black’s side' : 'Viewing from White’s side', { gold: true });
+  });
+  els.btnLandscape.addEventListener('click', () => {
+    sound.ui();
+    const landscape = scene.toggleLandscape();
+    ui.landscapeView = landscape;
+    els.btnLandscape.classList.toggle('is-active', landscape);
+    els.btnLandscape.dataset.tooltip = landscape ? 'Standard view' : 'Landscape view';
+    els.btnLandscape.setAttribute('aria-label', landscape ? 'Switch to standard view' : 'Switch to landscape view');
+    toast(landscape ? 'Landscape view — wider table' : 'Standard view restored', { gold: true });
   });
   els.btnUndo.addEventListener('click', () => {
     sound.ui();
@@ -1829,7 +1917,7 @@ async function init() {
     ui.mode = 'online';
     settings.mode = 'online';
     saveSettings();
-    if (els.onlineCode) els.onlineCode.value = inviteRoom;
+    if (els.roomCodeInput) els.roomCodeInput.value = inviteRoom;
   }
 
   if (!supabaseConfigured() && els.onlineServer) {

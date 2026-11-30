@@ -10,7 +10,6 @@ const copyRoomCodeBtn = document.getElementById("copy-room-code-btn");
 
 const roomCodeInput = document.getElementById("room-code-input");
 const roomCodeDisplay = document.getElementById("room-code-display");
-const createdRoomDiv = document.getElementById("created-room");
 const roomStatus = document.getElementById("room-status");
 
 let currentRoom = null;
@@ -138,8 +137,6 @@ createRoomBtn.addEventListener("click", async () => {
   subscribeToRoom(data.id);
 
   roomCodeDisplay.textContent = data.room_code;
-  createdRoomDiv.hidden = false;
-  createdRoomDiv.style.display = "block";
 
   roomStatus.textContent = "Room created! Waiting for another player.";
 
@@ -183,6 +180,7 @@ joinRoomBtn.addEventListener("click", async () => {
   currentRoom = data;
   subscribeToRoom(data.id);
 
+  roomCodeDisplay.textContent = data.room_code || code;
   roomStatus.textContent = "You joined the room successfully!";
 
   console.log("Joined room:", data);
@@ -193,15 +191,12 @@ joinRoomBtn.addEventListener("click", async () => {
 });
 
 
-copyRoomCodeBtn.addEventListener("click", async () => {
-  const code = roomCodeDisplay.textContent;
-
+copyRoomCodeBtn?.addEventListener("click", async () => {
   try {
-    await navigator.clipboard.writeText(code);
-    roomStatus.textContent = "Room code copied!";
+    const code = await copyRoomCode();
+    roomStatus.textContent = `Room code ${code} copied.`;
   } catch (error) {
-    roomStatus.textContent = "Unable to copy code.";
-    console.error(error);
+    roomStatus.textContent = error.message || "Unable to copy room code.";
   }
 });
 
@@ -370,12 +365,70 @@ async function joinRoomViaRpc(code, config = {}) {
   return result ? { ...result, code: result.code || clean } : null;
 }
 
-async function copyRoomCode(code) {
-  const clean = normalizeRoomCode(code);
-  if (clean.length !== 6) {
-    throw new Error('Enter a valid 6-character room code.');
+function copyTextWithFallback(text) {
+  const textarea = document.createElement('textarea');
+  const active = document.activeElement;
+  textarea.value = text;
+  textarea.setAttribute('readonly', '');
+  textarea.setAttribute('aria-hidden', 'true');
+  textarea.style.position = 'fixed';
+  textarea.style.top = '0';
+  textarea.style.left = '0';
+  textarea.style.width = '1px';
+  textarea.style.height = '1px';
+  textarea.style.opacity = '0';
+  textarea.style.pointerEvents = 'none';
+
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+  textarea.setSelectionRange(0, textarea.value.length);
+
+  let copied = false;
+  try {
+    copied = document.execCommand('copy');
+  } catch {
+    copied = false;
   }
-  await navigator.clipboard.writeText(clean);
+
+  textarea.remove();
+  if (active && typeof active.focus === 'function') active.focus();
+  return copied;
+}
+
+async function copyTextToClipboard(text) {
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Clipboard API can be blocked on file:// pages or without permission.
+    }
+  }
+  return copyTextWithFallback(text);
+}
+
+function getRoomCodeForCopy() {
+  const displayed = normalizeRoomCode(roomCodeDisplay?.textContent || '');
+  if (displayed.length === 6) return displayed;
+
+  const current = getCurrentRoom();
+  const currentCode = normalizeRoomCode(
+    current?.room_code || current?.roomCode || current?.code || '',
+  );
+  if (currentCode.length === 6) return currentCode;
+
+  return normalizeRoomCode(roomCodeInput?.value || '');
+}
+
+async function copyRoomCode(code) {
+  const clean = normalizeRoomCode(code === undefined ? getRoomCodeForCopy() : code);
+  if (clean.length !== 6) {
+    throw new Error('Create or join a room first, or enter a 6-character room code.');
+  }
+  if (!await copyTextToClipboard(clean)) {
+    throw new Error('Copy was blocked — select the room code and copy it manually.');
+  }
   return clean;
 }
 

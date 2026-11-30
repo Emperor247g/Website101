@@ -506,24 +506,42 @@ export class CheckersGame {
   }
 
   /**
-   * Apply a complete move sequence, used by the AI and for instant restores.
+   * Apply a complete move sequence. Also accepts the remaining suffix of a
+   * capture already in progress, so a player can tap the final landing square
+   * after one or more individual jumps.
    */
   playFullMove(move) {
     if (this.status !== 'playing') return { ok: false, reason: 'Game over' };
-    if (this.forcedFrom !== null) return { ok: false, reason: 'Capture in progress' };
+    const pending = this.forcedFrom !== null;
+    if (pending && move.from !== this.forcedFrom) {
+      return { ok: false, reason: 'Continue with the same piece' };
+    }
 
     const legal = this.getLegalMoves();
     const wanted = moveKey(move);
     const match = legal.find((candidate) => moveKey(candidate) === wanted);
-    if (!match) return { ok: false, reason: 'Illegal AI move' };
+    if (!match) return { ok: false, reason: pending ? 'Illegal capture continuation' : 'Illegal move' };
 
     const pieceBefore = this.board[match.from];
     this._pushSnapshotOnce();
-    this.board = applyFullMove(this.board, match);
 
-    this.turnHadCapture = match.captureCount > 0;
-    this.turnHadManMove = isMan(pieceBefore);
-    this.turnSegments = match.segments.map((segment) => ({ ...segment }));
+    let board = this.board;
+    let promoted = false;
+    for (const segment of match.segments) {
+      const applied = applySingleStep(board, segment.from, segment.to, segment.capture);
+      board = applied.board;
+      this._pushSegment({
+        from: segment.from,
+        to: segment.to,
+        capture: segment.capture,
+        promoted: applied.promoted,
+      });
+      this.turnHadCapture = this.turnHadCapture || segment.capture !== null;
+      promoted = promoted || applied.promoted;
+    }
+    this.board = board;
+    this.turnHadManMove = this.turnHadManMove || isMan(pieceBefore);
+
     const state = this._finishTurn();
 
     return {
@@ -531,7 +549,7 @@ export class CheckersGame {
       move: match,
       pending: false,
       capture: match.captureCount ? match.captures[0] : null,
-      promoted: match.becomesKing,
+      promoted,
       state,
     };
   }

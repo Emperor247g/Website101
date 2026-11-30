@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.js';
-import { pieceColor } from '../engine.js';
+import { BLACK, pieceColor } from '../engine.js';
 import { applyEnvironment, createBoard, createDust, createTable, setupLighting } from './board.js';
 import { BoardHighlights } from './highlights.js';
 import { createPieceAssets, createPieceVisual, setCrownVisible } from './pieces.js';
@@ -18,6 +18,8 @@ const CAMERA_DIRECTION = new THREE.Vector3(0, 1.45, 1.03).normalize();
 // Portrait screens need a little more elevation so the square board fills
 // more of the available height without growing wider than the viewport.
 const PORTRAIT_CAMERA_DIRECTION = new THREE.Vector3(0, 2.246, 1).normalize();
+// Lower, wider framing for the landscape toggle. Board coordinates never change.
+const LANDSCAPE_CAMERA_DIRECTION = new THREE.Vector3(0, 1.02, 1.28).normalize();
 const BOARD_BOUNDS = 4.92;
 
 export class CheckersScene {
@@ -37,7 +39,7 @@ export class CheckersScene {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     // The board and lights are static. Only refresh the shadow map while a
@@ -61,6 +63,10 @@ export class CheckersScene {
     this.parallax = { x: 0, y: 0, targetX: 0, targetY: 0 };
     this.baseCameraPos = new THREE.Vector3();
     this.baseDistance = 20;
+    this.viewFlipped = false;
+    this.landscapeView = false;
+    this.viewToken = 0;
+    this.lightAngle = 0;
 
     this._resizeRenderer();
     applyEnvironment(this.scene, this.renderer);
@@ -69,7 +75,13 @@ export class CheckersScene {
     this.boardGroup = boardData.group;
     this.scene.add(this.boardGroup);
     this.squarePickList = boardData.squareMeshes;
-    setupLighting(this.scene, this.renderer);
+    this.lighting = setupLighting(this.scene, this.renderer);
+    this.lightBasePose = {
+      key: this.lighting.key.position.clone(),
+      fill: this.lighting.fill.position.clone(),
+      warmPool: this.lighting.warmPool.position.clone(),
+      ricochet: this.lighting.ricochet.position.clone(),
+    };
     this.dust = createDust(this.scene);
 
     this.highlights = new BoardHighlights(this.scene);
@@ -110,14 +122,44 @@ export class CheckersScene {
     this.camera.updateProjectionMatrix();
   }
 
-  _fitCamera() {
-    if (!this.camera.aspect) return;
-    const aspect = this.camera.aspect;
-    const narrow = aspect < 0.82;
-    const direction = narrow ? PORTRAIT_CAMERA_DIRECTION : CAMERA_DIRECTION;
-    const xLimit = narrow ? 0.915 : 0.86;
-    const topLimit = narrow ? 0.8 : 0.8;
-    const bottomLimit = narrow ? -0.71 : -0.715;
+  _cameraDirection() {
+    const narrow = this.camera.aspect < 0.82;
+    const base = this.landscapeView
+      ? LANDSCAPE_CAMERA_DIRECTION
+      : narrow
+        ? PORTRAIT_CAMERA_DIRECTION
+        : CAMERA_DIRECTION;
+    if (!this.viewFlipped) return base.clone();
+    return new THREE.Vector3(base.x, base.y, -base.z).normalize();
+  }
+
+  // Keep the light rig aligned to the viewer so both perspectives receive the
+  // same front key light instead of one side being washed out.
+  _applyLightPose() {
+    const cos = Math.cos(this.lightAngle);
+    const sin = Math.sin(this.lightAngle);
+    const rotate = (light, base) => {
+      light.position.set(
+        base.x * cos + base.z * sin,
+        base.y,
+        -base.x * sin + base.z * cos,
+      );
+    };
+    rotate(this.lighting.key, this.lightBasePose.key);
+    rotate(this.lighting.fill, this.lightBasePose.fill);
+    rotate(this.lighting.warmPool, this.lightBasePose.warmPool);
+    rotate(this.lighting.ricochet, this.lightBasePose.ricochet);
+    this._shadowsDirty = true;
+  }
+
+  _computeCameraPose() {
+    const narrow = this.camera.aspect < 0.82;
+    const direction = this._cameraDirection();
+    // Landscape framing lowers the camera and gives the board more horizontal
+    // room. The board geometry and every piece coordinate stay untouched.
+    const xLimit = this.landscapeView ? 0.94 : narrow ? 0.915 : 0.86;
+    const topLimit = this.landscapeView ? 0.86 : 0.8;
+    const bottomLimit = this.landscapeView ? -0.78 : narrow ? -0.71 : -0.715;
 
     const corners = [];
     for (const x of [-BOARD_BOUNDS, BOARD_BOUNDS]) {
@@ -128,6 +170,7 @@ export class CheckersScene {
       }
     }
 
+    const savedPosition = this.camera.position.clone();
     const fits = (distance) => {
       this.camera.position.copy(CAMERA_TARGET).addScaledVector(direction, distance);
       this.camera.lookAt(CAMERA_TARGET);
@@ -154,10 +197,95 @@ export class CheckersScene {
       }
     }
 
-    this.baseDistance = best * 1.012;
-    this.baseCameraPos.copy(CAMERA_TARGET).addScaledVector(direction, this.baseDistance);
+    this.camera.position.copy(savedPosition);
+    this.camera.lookAt(CAMERA_TARGET);
+    const distance = best * 1.012;
+    return { distance, position: CAMERA_TARGET.clone().addScaledVector(direction, distance) };
+  }
+
+  _fitCamera() {
+    if (!this.camera.aspect) return;
+    const { distance, position } = this._computeCameraPose();
+    this.baseDistance = distance;
+    this.baseCameraPos.copy(position);
     this.camera.position.copy(this.baseCameraPos);
     this.camera.lookAt(CAMERA_TARGET);
+    this.camera.updateMatrixWorld();
+  }
+
+  flipPerspective() {
+    this.viewFlipped = !this.viewFlipped;
+    this.viewToken += 1;
+    const token = this.viewToken;
+    if (!this.camera.aspect) return this.viewFlipped;
+
+    const from = this.baseCameraPos.clone();
+    const target = this._computeCameraPose().position;
+    const fromLightAngle = this.lightAngle;
+    const toLightAngle = this.viewFlipped ? Math.PI : 0;
+
+    if (this.reducedMotion || from.distanceToSquared(target) < 0.0001) {
+      this.baseCameraPos.copy(target);
+      this.camera.position.copy(this.baseCameraPos);
+      this.camera.lookAt(CAMERA_TARGET);
+      this.camera.updateMatrixWorld();
+      this.lightAngle = toLightAngle;
+      this._applyLightPose();
+      return this.viewFlipped;
+    }
+
+    this._addTween(
+      0.85,
+      (eased) => {
+        if (token !== this.viewToken) return;
+        this.baseCameraPos.lerpVectors(from, target, eased);
+        this.lightAngle = fromLightAngle + (toLightAngle - fromLightAngle) * eased;
+        this._applyLightPose();
+      },
+      { ease: easeInOutCubic },
+    );
+    return this.viewFlipped;
+  }
+
+  setPerspective(flipped) {
+    if (Boolean(flipped) === this.viewFlipped) return this.viewFlipped;
+    return this.flipPerspective();
+  }
+
+  toggleLandscape() {
+    this.landscapeView = !this.landscapeView;
+    this.viewToken += 1;
+    const token = this.viewToken;
+    // A view change may interrupt a perspective tween, so settle the lighting
+    // at the final angle for the current side.
+    this.lightAngle = this.viewFlipped ? Math.PI : 0;
+    this._applyLightPose();
+    if (!this.camera.aspect) return this.landscapeView;
+
+    const from = this.baseCameraPos.clone();
+    const target = this._computeCameraPose().position;
+    if (this.reducedMotion || from.distanceToSquared(target) < 0.0001) {
+      this.baseCameraPos.copy(target);
+      this.camera.position.copy(this.baseCameraPos);
+      this.camera.lookAt(CAMERA_TARGET);
+      this.camera.updateMatrixWorld();
+      return this.landscapeView;
+    }
+
+    this._addTween(
+      0.85,
+      (eased) => {
+        if (token !== this.viewToken) return;
+        this.baseCameraPos.lerpVectors(from, target, eased);
+      },
+      { ease: easeInOutCubic },
+    );
+    return this.landscapeView;
+  }
+
+  setLandscape(enabled) {
+    if (Boolean(enabled) === this.landscapeView) return this.landscapeView;
+    return this.toggleLandscape();
   }
 
   _frame() {
@@ -172,10 +300,11 @@ export class CheckersScene {
       this.parallax.y += (this.parallax.targetY - this.parallax.y) * Math.min(1, dt * 3.2);
       const idleX = Math.sin(this.elapsed * 0.13) * 0.035;
       const idleZ = Math.cos(this.elapsed * 0.1) * 0.022;
+      const viewSign = this.viewFlipped ? -1 : 1;
       this.camera.position.set(
-        this.baseCameraPos.x + this.parallax.x * 0.16 + idleX,
+        this.baseCameraPos.x + viewSign * this.parallax.x * 0.16 + idleX,
         this.baseCameraPos.y + this.parallax.y * 0.035,
-        this.baseCameraPos.z + this.parallax.y * 0.09 + idleZ,
+        this.baseCameraPos.z + viewSign * this.parallax.y * 0.09 + idleZ,
       );
       this.camera.lookAt(CAMERA_TARGET);
     }
@@ -376,7 +505,7 @@ export class CheckersScene {
     handle.crown.rotation.y = -0.3;
 
     const burstMaterial = new THREE.MeshBasicMaterial({
-      color: 0xd23a3f,
+      color: handle.color === BLACK ? 0xffd400 : 0xff5966,
       transparent: true,
       opacity: 0.5,
       depthWrite: false,

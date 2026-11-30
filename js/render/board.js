@@ -267,13 +267,13 @@ export function createBoard(renderer) {
 export function setupLighting(scene, renderer) {
   const mobile = window.innerWidth < 760 || renderer.domElement.width < 800;
 
-  const hemi = new THREE.HemisphereLight(0xffdfb8, 0x170d08, 0.72);
+  const hemi = new THREE.HemisphereLight(0xffe8cc, 0x241710, 0.95);
   scene.add(hemi);
 
-  const ambient = new THREE.AmbientLight(0x6e452c, 0.28);
+  const ambient = new THREE.AmbientLight(0x8a5c3c, 0.4);
   scene.add(ambient);
 
-  const key = new THREE.DirectionalLight(0xffd9ae, 3.15);
+  const key = new THREE.DirectionalLight(0xffd9ae, 3.6);
   key.position.set(-4.8, 10.5, 6.2);
   key.castShadow = true;
   key.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
@@ -289,17 +289,17 @@ export function setupLighting(scene, renderer) {
   scene.add(key);
   scene.add(key.target);
 
-  const fill = new THREE.DirectionalLight(0x91a9c4, 0.72);
+  const fill = new THREE.DirectionalLight(0xa8bcd4, 0.95);
   fill.position.set(7, 6, -7);
   scene.add(fill);
 
-  const warmPool = new THREE.SpotLight(0xffb169, 90, 28, Math.PI / 4.1, 0.85, 1.55);
+  const warmPool = new THREE.SpotLight(0xffb169, 110, 28, Math.PI / 4.1, 0.85, 1.55);
   warmPool.position.set(3.5, 12, 8);
   warmPool.target.position.set(0, 0.3, 0);
   scene.add(warmPool);
   scene.add(warmPool.target);
 
-  const ricochet = new THREE.PointLight(0xff9f60, 9, 18, 2);
+  const ricochet = new THREE.PointLight(0xff9f60, 12, 18, 2);
   ricochet.position.set(-7, 2.8, 4);
   scene.add(ricochet);
 

@@ -23,29 +23,68 @@ function createDiscGeometry() {
   return new THREE.LatheGeometry(profile, 80);
 }
 
-function createCrownGroup(materials) {
+function createCrownGroup(materials, dark = false) {
   const group = new THREE.Group();
   group.name = 'red-crown';
+  const crownMaterial = dark ? materials.crownDark : materials.crown;
+  const peakMaterial = dark ? materials.crownDarkHighlight : materials.crownHighlight;
+  const jewelMaterial = dark ? materials.jewelDark : materials.jewel;
 
   const geometry = new THREE.ExtrudeGeometry(createCrownShape(), {
     depth: 0.04,
     bevelEnabled: true,
-    bevelSegments: 3,
-    bevelSize: 0.007,
-    bevelThickness: 0.007,
-    curveSegments: 8,
+    bevelSegments: 4,
+    bevelSize: 0.008,
+    bevelThickness: 0.008,
+    curveSegments: 10,
     steps: 1,
   });
   geometry.rotateX(-Math.PI / 2);
   geometry.computeVertexNormals();
 
-  const crown = new THREE.Mesh(geometry, materials.crown);
+  const crown = new THREE.Mesh(geometry, crownMaterial);
   crown.castShadow = true;
   crown.receiveShadow = true;
   group.add(crown);
 
-  // Little rounded points reinforce the three-dimensional crown silhouette.
-  const peakGeometry = new THREE.SphereGeometry(0.0125, 12, 8);
+  // Raised band across the front, with small beads set into it.
+  const band = new THREE.Mesh(new THREE.BoxGeometry(0.41, 0.014, 0.012), crownMaterial);
+  band.position.set(0, 0.02, 0.094);
+  band.castShadow = true;
+  group.add(band);
+
+  const beadGeometry = new THREE.SphereGeometry(0.0085, 10, 8);
+  for (const x of [-0.16, -0.08, 0.08, 0.16]) {
+    const bead = new THREE.Mesh(beadGeometry, peakMaterial);
+    bead.position.set(x, 0.027, 0.102);
+    bead.castShadow = true;
+    group.add(bead);
+  }
+
+  // Faceted center stone with a small glint, plus two smaller side stones.
+  const jewel = new THREE.Mesh(new THREE.OctahedronGeometry(0.019, 0), jewelMaterial);
+  jewel.scale.set(1, 0.78, 0.55);
+  jewel.position.set(0, 0.044, 0.086);
+  jewel.rotation.z = Math.PI / 4;
+  jewel.castShadow = true;
+  group.add(jewel);
+
+  const glint = new THREE.Mesh(new THREE.SphereGeometry(0.0035, 8, 6), peakMaterial);
+  glint.position.set(-0.004, 0.05, 0.096);
+  group.add(glint);
+
+  const sideStoneGeometry = new THREE.OctahedronGeometry(0.009, 0);
+  for (const x of [-0.128, 0.128]) {
+    const stone = new THREE.Mesh(sideStoneGeometry, jewelMaterial);
+    stone.scale.set(1, 0.8, 0.5);
+    stone.position.set(x, 0.036, 0.08);
+    stone.rotation.z = Math.PI / 4;
+    group.add(stone);
+  }
+
+  // Rounded bases and sharpened finials give each crown point more depth.
+  const tipBaseGeometry = new THREE.SphereGeometry(0.012, 12, 8);
+  const finialGeometry = new THREE.ConeGeometry(0.012, 0.032, 10);
   const peaks = [
     [-0.228, 0.012],
     [-0.078, 0.108],
@@ -54,18 +93,16 @@ function createCrownGroup(materials) {
     [0.228, 0.012],
   ];
   for (const [x, y] of peaks) {
-    const point = new THREE.Mesh(peakGeometry, materials.crownHighlight);
-    point.position.set(x, 0.048, -y);
-    point.castShadow = true;
-    group.add(point);
-  }
+    const base = new THREE.Mesh(tipBaseGeometry, peakMaterial);
+    base.position.set(x, 0.045, -y);
+    base.castShadow = true;
+    group.add(base);
 
-  // A tiny polished gold jewel sits in the band.
-  const jewel = new THREE.Mesh(new THREE.SphereGeometry(0.016, 16, 10), materials.jewel);
-  jewel.scale.set(1, 0.62, 1);
-  jewel.position.set(0, 0.044, 0.075);
-  jewel.castShadow = true;
-  group.add(jewel);
+    const finial = new THREE.Mesh(finialGeometry, peakMaterial);
+    finial.position.set(x, 0.061, -y);
+    finial.castShadow = true;
+    group.add(finial);
+  }
 
   group.position.y = PIECE_HEIGHT + 0.002;
   return group;
@@ -87,11 +124,11 @@ export function createPieceAssets(renderer) {
   });
   const blackMaterial = new THREE.MeshPhysicalMaterial({
     color: 0x171311,
-    roughness: 0.13,
-    metalness: 0.2,
-    clearcoat: 1,
-    clearcoatRoughness: 0.045,
-    envMapIntensity: 1.35,
+    roughness: 0.34,
+    metalness: 0.04,
+    clearcoat: 0.7,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 0.9,
   });
 
   const whiteGrooveMaterial = new THREE.MeshStandardMaterial({
@@ -101,31 +138,31 @@ export function createPieceAssets(renderer) {
     envMapIntensity: 0.25,
   });
   const blackGrooveMaterial = new THREE.MeshStandardMaterial({
-    color: 0x030202,
-    roughness: 0.58,
-    metalness: 0.1,
-    envMapIntensity: 0.2,
+    color: 0x15161a,
+    roughness: 0.86,
+    metalness: 0.02,
+    envMapIntensity: 0.12,
   });
 
   const crownMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0x9f1728,
-    roughness: 0.23,
-    metalness: 0.82,
+    color: 0xd92438,
+    roughness: 0.18,
+    metalness: 0.55,
     clearcoat: 1,
-    clearcoatRoughness: 0.11,
-    emissive: 0x260207,
-    emissiveIntensity: 0.28,
-    envMapIntensity: 1.35,
+    clearcoatRoughness: 0.07,
+    emissive: 0x5e0710,
+    emissiveIntensity: 0.38,
+    envMapIntensity: 1.5,
   });
   const crownHighlightMaterial = new THREE.MeshPhysicalMaterial({
-    color: 0xc42c36,
-    roughness: 0.17,
-    metalness: 0.9,
+    color: 0xff5966,
+    roughness: 0.14,
+    metalness: 0.65,
     clearcoat: 1,
-    clearcoatRoughness: 0.08,
-    emissive: 0x2f0308,
-    emissiveIntensity: 0.2,
-    envMapIntensity: 1.5,
+    clearcoatRoughness: 0.05,
+    emissive: 0x7a0b18,
+    emissiveIntensity: 0.32,
+    envMapIntensity: 1.6,
   });
   const jewelMaterial = new THREE.MeshPhysicalMaterial({
     color: 0xd0a456,
@@ -134,6 +171,39 @@ export function createPieceAssets(renderer) {
     clearcoat: 1,
     clearcoatRoughness: 0.08,
     envMapIntensity: 1.5,
+  });
+
+  // Bright golden-yellow crown for the black pieces. The glow is crown-only;
+  // the piece itself keeps the original near-black material.
+  const crownDarkMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0xffd400,
+    roughness: 0.04,
+    metalness: 1,
+    clearcoat: 1,
+    clearcoatRoughness: 0.015,
+    emissive: 0xffc21a,
+    emissiveIntensity: 0.7,
+    envMapIntensity: 2.7,
+  });
+  const crownDarkHighlightMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0xfff0a0,
+    roughness: 0.03,
+    metalness: 1,
+    clearcoat: 1,
+    clearcoatRoughness: 0.012,
+    emissive: 0xffd45c,
+    emissiveIntensity: 0.6,
+    envMapIntensity: 2.8,
+  });
+  const jewelDarkMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0xffd400,
+    roughness: 0.04,
+    metalness: 1,
+    clearcoat: 1,
+    clearcoatRoughness: 0.015,
+    emissive: 0xffb800,
+    emissiveIntensity: 0.65,
+    envMapIntensity: 2.7,
   });
 
   const ringGeometries = [0.075, 0.132, 0.185].map(
@@ -165,6 +235,9 @@ export function createPieceAssets(renderer) {
       crown: crownMaterial,
       crownHighlight: crownHighlightMaterial,
       jewel: jewelMaterial,
+      crownDark: crownDarkMaterial,
+      crownDarkHighlight: crownDarkHighlightMaterial,
+      jewelDark: jewelDarkMaterial,
     },
   };
 }
@@ -172,6 +245,7 @@ export function createPieceAssets(renderer) {
 export function createPieceVisual(assets, index, piece) {
   const color = pieceColor(piece);
   const white = color === WHITE;
+  const king = isKing(piece);
   const group = new THREE.Group();
   group.userData.type = 'piece';
 
@@ -193,9 +267,9 @@ export function createPieceVisual(assets, index, piece) {
     group.add(ring);
   }
 
-  const crown = createCrownGroup(assets.materials);
-  crown.visible = isKing(piece);
-  crown.scale.setScalar(isKing(piece) ? 1 : 0.001);
+  const crown = createCrownGroup(assets.materials, !white);
+  crown.visible = king;
+  crown.scale.setScalar(king ? 1 : 0.001);
   group.add(crown);
 
   const shadow = new THREE.Mesh(assets.shadowGeometry, assets.shadowMaterial);

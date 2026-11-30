@@ -115,17 +115,24 @@ export class BoardHighlights {
 
     destinations.forEach((destination, index) => {
       const group = new THREE.Group();
-      const color = destination.capture ? 0xe36a5e : 0xf0cf8a;
+      const terminal = Boolean(destination.terminal);
+      const color = terminal ? 0xffd58a : destination.capture ? 0xe36a5e : 0xf0cf8a;
       const ring = new THREE.Mesh(
-        makeRingGeometry(0.115, 0.192, 48),
-        makeRingMaterial(color, destination.capture ? 0.95 : 0.82),
+        makeRingGeometry(terminal ? 0.14 : 0.115, terminal ? 0.225 : 0.192, 48),
+        makeRingMaterial(color, terminal ? 1 : destination.capture ? 0.95 : 0.82),
       );
       const glow = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.57, 0.57).rotateX(-Math.PI / 2),
-        makeGlowMaterial(color, destination.capture ? 0.27 : 0.19, this.glowTexture),
+        new THREE.PlaneGeometry(terminal ? 0.68 : 0.57, terminal ? 0.68 : 0.57).rotateX(-Math.PI / 2),
+        makeGlowMaterial(color, terminal ? 0.34 : destination.capture ? 0.27 : 0.19, this.glowTexture),
       );
       glow.position.y = -0.001;
       group.add(glow, ring);
+      if (terminal) {
+        group.add(new THREE.Mesh(
+          makeRingGeometry(0.04, 0.078, 48),
+          makeRingMaterial(color, 0.95),
+        ));
+      }
       atCell(group, destination.index);
       group.userData.phase = index * 0.82;
       group.userData.baseScale = 1;

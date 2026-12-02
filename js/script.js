@@ -441,10 +441,10 @@ function bindRoomControls() {
 
 const supabaseClient = getSupabaseClient();
 
-if (globalThis.supabase?.createClient) {
+
   globalThis.__CROWN_OAK_SUPABASE_CONFIG__ = SUPABASE_CONFIG;
   if (supabaseClient) authenticatePlayer(supabaseClient);
-}
+
 
 bindRoomControls();
 

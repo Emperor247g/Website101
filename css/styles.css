@@ -433,6 +433,77 @@ button:focus-visible {
   50% { opacity: 1; transform: scale(1.18); }
 }
 
+/* ----------------------------- Emoji reactions ----------------------------- */
+
+.emoji-panel {
+  position: fixed;
+  right: calc(max(22px, env(safe-area-inset-right)) + 64px);
+  top: 50%;
+  z-index: 18;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid rgba(213, 174, 112, 0.28);
+  border-radius: 16px;
+  background:
+    linear-gradient(160deg, rgba(255, 245, 228, 0.06), transparent 55%),
+    rgba(17, 12, 9, 0.92);
+  box-shadow:
+    0 18px 44px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 246, 231, 0.06);
+  backdrop-filter: blur(16px) saturate(116%);
+  -webkit-backdrop-filter: blur(16px) saturate(116%);
+  transform: translateY(-50%);
+}
+
+.emoji-panel[hidden] {
+  display: none !important;
+}
+
+.emoji-reaction {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid rgba(244, 227, 200, 0.12);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  transition: transform 150ms var(--ease), background-color 150ms var(--ease), border-color 150ms var(--ease);
+}
+
+.emoji-reaction:hover {
+  background: rgba(213, 174, 112, 0.14);
+  border-color: rgba(213, 174, 112, 0.36);
+  transform: translateY(-1px) scale(1.04);
+}
+
+.emoji-reaction:active {
+  transform: scale(0.96);
+}
+
+.emoji-reaction-display {
+  position: fixed;
+  top: max(88px, calc(env(safe-area-inset-top) + 72px));
+  left: 50%;
+  z-index: 24;
+  min-height: 1em;
+  padding: 0 16px;
+  color: #fff;
+  font-size: clamp(38px, 6vw, 56px);
+  line-height: 1;
+  text-align: center;
+  text-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.emoji-reaction-display:empty {
+  display: none;
+}
+
 /* ----------------------------- Toast ----------------------------- */
 
 .toast-region {
@@ -1589,6 +1660,17 @@ button:focus-visible {
 
   .toast-region {
     bottom: calc(max(10px, env(safe-area-inset-bottom)) + 75px);
+  }
+
+  .emoji-panel {
+    right: max(12px, env(safe-area-inset-right));
+    top: calc(max(12px, env(safe-area-inset-top)) + 54px);
+    transform: none;
+  }
+
+  .emoji-reaction-display {
+    top: calc(max(12px, env(safe-area-inset-top)) + 66px);
+    font-size: clamp(34px, 10vw, 48px);
   }
 
   .overlay--center {

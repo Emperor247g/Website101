@@ -122,8 +122,8 @@ function pieceCounts(board) {
 
 /**
  * Find every terminal capture sequence for a piece, including multi-jumps.
- * Men are promoted immediately when they touch the far row, and a freshly
- * crowned king may continue a jump sequence (matching American checkers play).
+ * Men are promoted when they touch the far row, and promotion ends the move:
+ * a freshly crowned king may not continue jumping (English checkers rules).
  */
 function captureMovesFrom(board, start) {
   const startPiece = board[start];
@@ -169,14 +169,32 @@ function captureMovesFrom(board, start) {
         capture: mid,
         promoted,
       };
+      const nextPath = path.concat(dest);
+      const nextCaptures = captures.concat(mid);
+      const nextSegments = segments.concat(segment);
+
+      // English checkers: a man crowned during a capture ends its turn there,
+      // even if the new king could jump again.
+      if (promoted) {
+        results.push({
+          from: start,
+          to: dest,
+          path: nextPath,
+          captures: nextCaptures,
+          segments: nextSegments,
+          captureCount: nextCaptures.length,
+          becomesKing: true,
+        });
+        continue;
+      }
 
       recurse(
         nextBoard,
         dest,
         nextPiece,
-        path.concat(dest),
-        captures.concat(mid),
-        segments.concat(segment),
+        nextPath,
+        nextCaptures,
+        nextSegments,
       );
     }
 
@@ -478,7 +496,7 @@ class CheckersGame {
     });
 
     const isCapture = segment.capture !== null;
-    if (isCapture) {
+    if (isCapture && !result.promoted) {
       const continuations = generateCaptureMovesFrom(this.board, to);
       if (continuations.length > 0) {
         this.forcedFrom = to;

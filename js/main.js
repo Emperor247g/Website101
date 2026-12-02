@@ -170,6 +170,7 @@ const ui = {
 let game;
 let scene;
 let sound;
+let emojiReactionTimer = null;
 
 const els = {
   loading: $('#loadingScreen'),
@@ -187,6 +188,7 @@ const els = {
   btnPause: $('#btnPause'),
   btnFlip: $('#btnFlip'),
   btnLandscape: $('#btnLandscape'),
+  btnEmoji: $('#btnEmoji'),
   btnUndo: $('#btnUndo'),
   btnInfo: $('#btnInfo'),
   btnHint: $('#btnHint'),
@@ -233,6 +235,8 @@ const els = {
   onlineLeave: $('#onlineLeave'),
   onlineStatusValue: $('#onlineStatusValue'),
   onlineNote: $('#onlineNote'),
+  emojiPanel: $('#emojiPanel'),
+  emojiReactionDisplay: $('#emojiReactionDisplay'),
 };
 
 function saveSettings() {
@@ -843,7 +847,7 @@ function applyOnlineStep(message) {
     promoted: result.promoted,
   }).then(() => {
     if (token === ui.actionToken) scene.setLastMove(game.lastMove);
-  }).catch(() => {});
+  }).catch(() => { });
 }
 
 function handleRoomClosed(reason) {
@@ -916,6 +920,18 @@ function handleOnlineEvent(message) {
     case 'room_closed':
       handleRoomClosed(message.reason);
       break;
+    case 'emoji_reaction': {
+      const display = els.emojiReactionDisplay || document.getElementById('emojiReactionDisplay');
+      if (!display) break;
+      display.textContent = message.emoji || '';
+      if (emojiReactionTimer) window.clearTimeout(emojiReactionTimer);
+      emojiReactionTimer = window.setTimeout(() => {
+        display.textContent = '';
+        emojiReactionTimer = null;
+      }, 1800);
+      break;
+    }
+
     case 'error':
       ui.netConnecting = false;
       settleOnlineConfirmation(false);
@@ -1003,6 +1019,13 @@ async function connectOnline(action = 'connect', code = '', databaseRoom = null)
 
 function leaveOnlineRoom({ silent = false } = {}) {
   if (!ui.net) return;
+  if (emojiReactionTimer) {
+    window.clearTimeout(emojiReactionTimer);
+    emojiReactionTimer = null;
+  }
+  if (els.emojiReactionDisplay) {
+    els.emojiReactionDisplay.textContent = '';
+  }
   ui.net.leaveRoom();
   ui.netVersion = 0;
   ui.rematchRequested = false;
@@ -1155,7 +1178,7 @@ async function performStep(from, to, { awaitAnimation = false } = {}) {
       promoted: optimistic.promoted,
     }).then(() => {
       if (ui.actionToken === token) scene.setLastMove(game.lastMove);
-    }).catch(() => {});
+    }).catch(() => { });
 
     ui.net.sendMove(from, to);
     if (!awaitAnimation) return confirmation;
@@ -1418,6 +1441,8 @@ function toast(message, { gold = false } = {}) {
 
 function openMenu() {
   if (ui.menuOpen) return;
+  if (els.emojiPanel) els.emojiPanel.hidden = true;
+  els.btnEmoji?.classList.remove('is-active');
   ui.menuOpen = true;
   cancelAi();
   els.menuOverlay.hidden = false;
@@ -1722,6 +1747,44 @@ function bindEvents() {
     sound.ui();
     leaveOnlineRoom();
   });
+  const closeEmojiPanel = () => {
+    if (els.emojiPanel) els.emojiPanel.hidden = true;
+    els.btnEmoji?.classList.remove('is-active');
+  };
+  const toggleEmojiPanel = () => {
+    if (!els.emojiPanel) return;
+    const willOpen = els.emojiPanel.hidden;
+    els.emojiPanel.hidden = !willOpen;
+    els.btnEmoji?.classList.toggle('is-active', willOpen);
+  };
+
+  els.btnEmoji?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    sound.ui();
+    toggleEmojiPanel();
+  });
+
+  els.emojiPanel?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-emoji]');
+    if (!button) return;
+    if (!ui.net?.inRoom || !ui.net?.connected) {
+      toast('Connect to an online room to send reactions');
+      return;
+    }
+    const emoji = button.dataset.emoji;
+    const sent = ui.net.sendEmoji?.(emoji);
+    if (sent === false) {
+      toast('Reaction could not be sent');
+      return;
+    }
+    closeEmojiPanel();
+  });
+
+  document.addEventListener('click', (event) => {
+    if (!els.emojiPanel || els.emojiPanel.hidden) return;
+    if (els.emojiPanel.contains(event.target) || els.btnEmoji?.contains(event.target)) return;
+    closeEmojiPanel();
+  });
   els.onlineServer?.addEventListener('input', () => updateUI());
   els.onlineServer?.addEventListener('change', () => {
     const url = normalizeServerUrl(els.onlineServer.value);
@@ -1863,6 +1926,10 @@ function bindEvents() {
       else if (!els.infoOverlay.hidden) closeDialog(els.infoOverlay);
       else if (!els.instructionsOverlay.hidden) closeDialog(els.instructionsOverlay);
       else if (ui.menuOpen) closeMenu();
+      else if (els.emojiPanel && !els.emojiPanel.hidden) {
+        els.emojiPanel.hidden = true;
+        els.btnEmoji?.classList.remove('is-active');
+      }
       else if (ui.paused) resumeGame();
       return;
     }

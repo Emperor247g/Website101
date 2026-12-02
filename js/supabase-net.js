@@ -1,13 +1,3 @@
-/**
- * Supabase Realtime transport for Crown & Oak online matches.
- *
- * Vercel can only host static files, so this transport keeps the room on a
- * Supabase Realtime channel instead of a persistent WebSocket server. The
- * room creator is the host: every move is validated with the shared rules
- * engine before a single authoritative state update is broadcast to both
- * seats. Room credentials and the latest snapshot are cached locally so a
- * reload can reattach to the same seat.
- */
 
 import { createClient } from '@supabase/supabase-js';
 import { BLACK, CheckersGame, WHITE } from './engine.js';
@@ -203,8 +193,8 @@ function removeStateSnapshot(code) {
 export class SupabaseNetClient {
   /** @param {SupabaseNetOptions} options */
   constructor({ onEvent, onStatus, config = {} } = {}) {
-    this.onEvent = onEvent || (() => {});
-    this.onStatus = onStatus || (() => {});
+    this.onEvent = onEvent || (() => { });
+    this.onStatus = onStatus || (() => { });
     this.config = config;
 
     this.client = createClient(
@@ -304,6 +294,16 @@ export class SupabaseNetClient {
           },
         });
         channel.on('broadcast', { event: 'signal' }, ({ payload }) => this._onSignal(payload));
+        channel.on('broadcast', { event: 'emoji-reaction' }, ({ payload }) => {
+          if (!payload || payload.code !== this.code) return;
+          if (payload.from === this.token) return;
+          if (!['😁', '😂', '👍', '🫡', '👋', '🥱', '🥺', '😈', '🎉', '🤞', '😮', '😎'].includes(payload.emoji)) return;
+          this.onEvent({
+            type: 'emoji_reaction',
+            emoji: payload.emoji,
+            from: payload.from,
+          });
+        });
         channel.on('presence', { event: 'sync' }, () => this._onPresenceSync());
       } catch (error) {
         this._rejectSubscribeWaiters(error);
@@ -361,7 +361,7 @@ export class SupabaseNetClient {
     const delay = Math.min(8000, 450 * 2 ** (this.reconnectAttempt - 1));
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;
-      this._subscribe().catch(() => {});
+      this._subscribe().catch(() => { });
     }, delay);
   }
 
@@ -373,14 +373,34 @@ export class SupabaseNetClient {
     this.channel = null;
     this.subscribed = false;
     if (channel && this.client) {
-      Promise.resolve(this.client.removeChannel(channel)).catch(() => {});
+      Promise.resolve(this.client.removeChannel(channel)).catch(() => { });
     }
   }
 
   _trackPresence(color = this.color) {
     if (!this.channel || !this.subscribed) return;
     Promise.resolve(this.channel.track({ token: this.token, color: color || 'pending' }))
-      .catch(() => {});
+      .catch(() => { });
+  }
+  sendEmoji(emoji) {
+    const allowed = ['😁', '😂', '👍', '🫡', '👋', '🥱', '🥺', '😈', '🎉', '🤞', '😮', '😎'];
+    if (!allowed.includes(emoji)) return false;
+    if (!this.inRoom || !this.subscribed || !this.channel) return false;
+
+    try {
+      Promise.resolve(this.channel.send({
+        type: 'broadcast',
+        event: 'emoji-reaction',
+        payload: {
+          code: this.code,
+          from: this.token,
+          emoji,
+        },
+      })).catch(() => { });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   _send(signal) {

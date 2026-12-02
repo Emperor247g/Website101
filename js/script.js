@@ -1,9 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
 
-// ==============================
-// CHECKERS ONLINE ROOM SYSTEM
-// ==============================
-
 const createRoomBtn = document.getElementById("create-room-btn");
 const joinRoomBtn = document.getElementById("join-room-btn");
 const copyRoomCodeBtn = document.getElementById("copy-room-code-btn");

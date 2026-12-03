@@ -1082,30 +1082,33 @@ async function performFullMove(move) {
   scene.setLastMove(game.lastMove);
   updateUI();
 
-  await scene.animateMove(result.move, {
-    onSegmentStart: (segment) => {
-      if (segment.capture !== null) sound.capture();
-      else sound.move();
-      if (segment.promoted) {
-        window.setTimeout(() => {
-          if (token === ui.actionToken) sound.promote();
-        }, 340);
-      }
-    },
-  });
+  try {
+    await scene.animateMove(result.move, {
+      onSegmentStart: (segment) => {
+        if (segment.capture !== null) sound.capture();
+        else sound.move();
+        if (segment.promoted) {
+          window.setTimeout(() => {
+            if (token === ui.actionToken) sound.promote();
+          }, 340);
+        }
+      },
+    });
 
-  if (token !== ui.actionToken) return;
+    if (token !== ui.actionToken) return;
 
-  scene.setLastMove(game.lastMove);
-  ui.busy = false;
-  clearSelection();
-  updateUI();
+    scene.setLastMove(game.lastMove);
+    clearSelection();
+    updateUI();
 
-  if (game.status !== 'playing') {
-    handleGameOver();
-    return;
+    if (game.status !== 'playing') {
+      handleGameOver();
+      return;
+    }
+    if (isAiTurn()) scheduleAI(120);
+  } finally {
+    if (token === ui.actionToken) ui.busy = false;
   }
-  if (isAiTurn()) scheduleAI(120);
 }
 
 async function performStep(from, to, { awaitAnimation = false } = {}) {
@@ -1218,39 +1221,42 @@ async function performStep(from, to, { awaitAnimation = false } = {}) {
   }
   updateUI();
 
-  await scene.animateStep({
-    from,
-    to,
-    capture: result.capture,
-    promoted: result.promoted,
-  });
+  try {
+    await scene.animateStep({
+      from,
+      to,
+      capture: result.capture,
+      promoted: result.promoted,
+    });
 
-  if (token !== ui.actionToken) return;
+    if (token !== ui.actionToken) return;
 
-  scene.setLastMove(game.lastMove);
-  ui.busy = false;
+    scene.setLastMove(game.lastMove);
 
-  if (result.pending) {
-    ui.selected = to;
-    ui.destinations = getOptionsFor(to);
-    scene.setSelection(to);
-    scene.setDestinations(ui.destinations);
-    sound.select();
+    if (result.pending) {
+      ui.selected = to;
+      ui.destinations = getOptionsFor(to);
+      scene.setSelection(to);
+      scene.setDestinations(ui.destinations);
+      sound.select();
+      updateUI();
+      toast('Capture continues — jump again or tap the final ring', { gold: true });
+      return;
+    }
+
+    clearSelection();
     updateUI();
-    toast('Capture continues — jump again or tap the final ring', { gold: true });
-    return;
-  }
 
-  clearSelection();
-  updateUI();
+    if (game.status !== 'playing') {
+      handleGameOver();
+      return;
+    }
 
-  if (game.status !== 'playing') {
-    handleGameOver();
-    return;
-  }
-
-  if (isAiTurn()) {
-    scheduleAI(120);
+    if (isAiTurn()) {
+      scheduleAI(120);
+    }
+  } finally {
+    if (token === ui.actionToken) ui.busy = false;
   }
 }
 
@@ -1324,31 +1330,34 @@ async function runAI(token) {
   scene.setLastMove(game.lastMove);
   updateUI();
 
-  await scene.animateMove(move, {
-    onSegmentStart: (segment) => {
-      if (segment.capture !== null) sound.capture();
-      else sound.move();
-      if (segment.promoted) {
-        window.setTimeout(() => {
-          if (token === ui.aiToken) sound.promote();
-        }, 340);
-      }
-    },
-  });
+  try {
+    await scene.animateMove(move, {
+      onSegmentStart: (segment) => {
+        if (segment.capture !== null) sound.capture();
+        else sound.move();
+        if (segment.promoted) {
+          window.setTimeout(() => {
+            if (token === ui.aiToken) sound.promote();
+          }, 340);
+        }
+      },
+    });
 
-  if (token !== ui.aiToken) return;
+    if (token !== ui.aiToken) return;
 
-  scene.setLastMove(game.lastMove);
-  ui.busy = false;
-  clearSelection();
-  updateUI();
+    scene.setLastMove(game.lastMove);
+    clearSelection();
+    updateUI();
 
-  if (game.status !== 'playing') {
-    handleGameOver();
-    return;
+    if (game.status !== 'playing') {
+      handleGameOver();
+      return;
+    }
+    if (isAiTurn()) scheduleAI(140);
+    else toast('Your turn', { gold: true });
+  } finally {
+    if (token === ui.aiToken) ui.busy = false;
   }
-  if (isAiTurn()) scheduleAI(140);
-  else toast('Your turn', { gold: true });
 }
 
 function undoMove() {

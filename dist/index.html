@@ -8,8 +8,8 @@
   <meta name="description"
     content="Crown & Oak — a premium 3D wooden checkers game with a thoughtful computer opponent." />
   <title>Crown &amp; Oak — Tabletop Checkers</title>
-  <script type="module" crossorigin src="./assets/index-CR2jY67m.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-CCHGpibN.css">
+  <script type="module" crossorigin src="./assets/index-bRpZYLeh.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-4VVq36yW.css">
 </head>
 
 <body>
@@ -395,6 +395,7 @@
 
     <!-- Game over -->
     <div id="gameOverOverlay" class="overlay overlay--center" hidden>
+      <div id="confettiLayer" class="confetti-layer" aria-hidden="true"></div>
       <article class="dialog dialog--compact game-over-dialog" role="dialog" aria-modal="true"
         aria-labelledby="gameOverTitle">
         <div class="game-over-crown" id="gameOverCrown" aria-hidden="true">
@@ -408,9 +409,9 @@
         <h2 id="gameOverTitle">White wins</h2>
         <p class="dialog-lede" id="gameOverMessage">A well-played game.</p>
         <div class="game-over-stats">
-          <div><span>White</span><strong id="gameOverWhite">0</strong></div>
+          <div><span id="gameOverWhiteLabel">White</span><strong id="gameOverWhite">0</strong></div>
           <div class="game-over-divider"></div>
-          <div><span>Black</span><strong id="gameOverBlack">0</strong></div>
+          <div><span id="gameOverBlackLabel">Black</span><strong id="gameOverBlack">0</strong></div>
           <div class="game-over-divider"></div>
           <div><span>Turns</span><strong id="gameOverTurns">0</strong></div>
         </div>

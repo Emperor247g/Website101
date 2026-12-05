@@ -25,6 +25,19 @@ const DIFFICULTY_NOTES = {
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const capitalize = (value) => value.charAt(0).toUpperCase() + value.slice(1);
+
+function playerDisplayName(color) {
+  if (ui.mode === 'online') {
+    const myName = (els.onlineNickname?.value || onlinePrefs.nickname || '').trim();
+    if (color === ui.net?.color) return myName || 'You';
+    return ui.net?.opponentNickname || (color === WHITE ? 'White' : 'Black');
+  }
+  if (ui.mode === 'ai') {
+    if (color === HUMAN) return (els.onlineNickname?.value || onlinePrefs.nickname || '').trim() || 'You';
+    return 'Computer';
+  }
+  return color === WHITE ? 'White' : 'Black';
+}
 const ONLINE_SERVER_HINT = $('#onlineServerHint')?.textContent || '';
 
 function getSupabaseConfig() {
@@ -213,8 +226,11 @@ const els = {
   gameOverEyebrow: $('#gameOverEyebrow'),
   gameOverMessage: $('#gameOverMessage'),
   gameOverCrown: $('#gameOverCrown'),
+  confettiLayer: $('#confettiLayer'),
   gameOverWhite: $('#gameOverWhite'),
   gameOverBlack: $('#gameOverBlack'),
+  gameOverWhiteLabel: $('#gameOverWhiteLabel'),
+  gameOverBlackLabel: $('#gameOverBlackLabel'),
   gameOverTurns: $('#gameOverTurns'),
   infoMode: $('#infoMode'),
   infoDifficulty: $('#infoDifficulty'),
@@ -415,7 +431,7 @@ function updateUI() {
       statusText = 'Online match';
       instruction = 'Open the menu to create or join a room';
     } else if (game.status === 'won') {
-      statusText = game.winner === ui.net.color ? 'You win' : 'Opponent wins';
+      statusText = `${playerDisplayName(game.winner)} wins`;
       instruction = game.winReason;
     } else if (game.status === 'draw') {
       statusText = 'Draw';
@@ -451,11 +467,7 @@ function updateUI() {
     statusText = 'Game paused';
     instruction = 'Resume when ready';
   } else if (game.status === 'won') {
-    if (ui.mode === 'ai') {
-      statusText = game.winner === AI_COLOR ? 'Computer wins' : 'You win';
-    } else {
-      statusText = `${capitalize(game.winner)} wins`;
-    }
+    statusText = `${playerDisplayName(game.winner)} wins`;
     instruction = game.winReason;
   } else if (game.status === 'draw') {
     statusText = 'Draw';
@@ -546,7 +558,7 @@ function updateUI() {
   els.infoDifficulty.textContent = ui.mode === 'ai' ? difficultyLabel(ui.difficulty)
     : ui.mode === 'online' ? (ui.net?.code ? `Room ${formatRoomCode(ui.net.code)}` : 'No room') : 'Shared table';
   els.infoTurn.textContent = game.status === 'won'
-    ? `${capitalize(game.winner)} won`
+    ? `${playerDisplayName(game.winner)} wins`
     : game.status === 'draw'
       ? 'Draw'
       : playerName;
@@ -1517,8 +1529,40 @@ function resumeGame() {
   scheduleAI(180);
 }
 
+function clearConfetti() {
+  if (els.confettiLayer) els.confettiLayer.innerHTML = '';
+}
+
+function launchConfetti() {
+  const layer = els.confettiLayer;
+  if (!layer) return;
+  clearConfetti();
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+
+  const colors = ['#d9b46a', '#f2e3bf', '#b02631', '#e8d7a8', '#8f6b3d', '#f7f0df', '#c98b3a', '#d45b5b'];
+  const pieces = 110;
+  for (let i = 0; i < pieces; i += 1) {
+    const piece = document.createElement('span');
+    const round = Math.random() > 0.72;
+    const ribbon = !round && Math.random() > 0.55;
+    piece.className = `confetti-piece${round ? ' is-round' : ribbon ? ' is-ribbon' : ''}`;
+    const size = 7 + Math.random() * 8;
+    const height = ribbon ? 18 + Math.random() * 16 : size + Math.random() * 8;
+    piece.style.setProperty('--confetti-x', `${Math.random() * 100}%`);
+    piece.style.setProperty('--confetti-w', `${(round ? size : 6 + Math.random() * 6).toFixed(1)}px`);
+    piece.style.setProperty('--confetti-h', `${height.toFixed(1)}px`);
+    piece.style.setProperty('--confetti-color', colors[i % colors.length]);
+    piece.style.setProperty('--confetti-drift', `${(-90 + Math.random() * 180).toFixed(0)}px`);
+    piece.style.setProperty('--confetti-spin', `${(-720 + Math.random() * 1440).toFixed(0)}deg`);
+    piece.style.setProperty('--confetti-duration', `${2600 + Math.random() * 2200}ms`);
+    piece.style.setProperty('--confetti-delay', `${Math.random() * 700}ms`);
+    layer.appendChild(piece);
+  }
+}
+
 function hideGameOver() {
   els.gameOverOverlay.hidden = true;
+  clearConfetti();
 }
 
 function handleGameOver() {
@@ -1551,6 +1595,8 @@ function handleGameOver() {
     if (game.status === 'playing') return;
     const counts = game.counts;
     const winner = game.winner;
+    if (els.gameOverWhiteLabel) els.gameOverWhiteLabel.textContent = playerDisplayName(WHITE);
+    if (els.gameOverBlackLabel) els.gameOverBlackLabel.textContent = playerDisplayName(BLACK);
     els.gameOverWhite.textContent = String(counts.white);
     els.gameOverBlack.textContent = String(counts.black);
     els.gameOverTurns.textContent = String(Math.max(1, Math.ceil((game.turnNumber - 1) / 2)));
@@ -1560,31 +1606,37 @@ function handleGameOver() {
       els.gameOverEyebrow.textContent = 'A balanced contest';
       els.gameOverTitle.textContent = 'The game is drawn';
       els.gameOverMessage.textContent = `${game.winReason}. The board is level.`;
-    } else if (ui.mode === 'ai') {
-      if (winner === HUMAN) {
+    } else {
+      const winnerName = playerDisplayName(winner);
+      const isLocalSelf = ui.mode === 'online' && winner === ui.net?.color;
+      const isAiWin = ui.mode === 'ai' && winner === HUMAN;
+      const title = (winnerName === 'You') ? 'You win' : `${winnerName} wins`;
+
+      if (isAiWin || isLocalSelf) {
         els.gameOverEyebrow.textContent = 'A fine victory';
-        els.gameOverTitle.textContent = 'You win';
+        els.gameOverTitle.textContent = title;
         els.gameOverMessage.textContent = `${game.winReason}. The table is yours.`;
-      } else {
+      } else if (ui.mode === 'ai') {
         els.gameOverEyebrow.textContent = 'The house prevails';
-        els.gameOverTitle.textContent = 'The computer wins';
+        els.gameOverTitle.textContent = title;
         els.gameOverMessage.textContent = `${game.winReason}. A rematch awaits.`;
-      }
-    } else if (ui.mode === 'online') {
-      if (winner === ui.net?.color) {
-        els.gameOverEyebrow.textContent = 'A fine victory';
-        els.gameOverTitle.textContent = 'You win';
-        els.gameOverMessage.textContent = `${game.winReason}. The table is yours.`;
+      } else if (ui.mode === 'online') {
+        els.gameOverEyebrow.textContent = 'The match is complete';
+        els.gameOverTitle.textContent = title;
+        els.gameOverMessage.textContent = `${game.winReason}. Request a rematch when ready.`;
       } else {
         els.gameOverEyebrow.textContent = 'The match is complete';
-        els.gameOverTitle.textContent = `${capitalize(winner)} wins`;
-        els.gameOverMessage.textContent = `${game.winReason}. Request a rematch when ready.`;
+        els.gameOverTitle.textContent = title;
+        els.gameOverMessage.textContent = `${game.winReason}. Well played.`;
       }
-    } else {
-      els.gameOverEyebrow.textContent = 'The match is complete';
-      els.gameOverTitle.textContent = `${capitalize(winner)} wins`;
-      els.gameOverMessage.textContent = `${game.winReason}. Well played.`;
     }
+
+    const celebrateWin = game.status === 'won' && (
+      ui.mode === 'pvp'
+      || (ui.mode === 'ai' && winner === HUMAN)
+      || (ui.mode === 'online' && winner === ui.net?.color)
+    );
+    if (celebrateWin) launchConfetti();
 
     els.gameOverOverlay.hidden = false;
     ui.dialogOpen = true;
@@ -1619,6 +1671,7 @@ function resetGame({ announce = true, closeOverlays = true } = {}) {
     els.instructionsOverlay.hidden = true;
     els.pauseOverlay.hidden = true;
     els.gameOverOverlay.hidden = true;
+    clearConfetti();
     ui.menuOpen = false;
     ui.dialogOpen = false;
   }

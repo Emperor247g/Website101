@@ -156,11 +156,22 @@ export class SoundManager {
 
   win() {
     this.unlock();
-    const sequence = [392, 523.25, 659.25, 783.99, 1046.5];
-    sequence.forEach((freq, index) => {
-      this._tone({ freq, duration: 0.6, gain: 0.09, type: 'sine', when: index * 0.11 });
-      this._tone({ freq: freq / 2, duration: 0.7, gain: 0.035, type: 'triangle', when: index * 0.11 });
+    // Bright fanfare arpeggio + warm chord bed for a more celebratory win.
+    const fanfare = [392, 523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
+    fanfare.forEach((freq, index) => {
+      const when = index * 0.09;
+      this._tone({ freq, duration: 0.7, gain: 0.085, type: 'sine', when });
+      this._tone({ freq: freq * 1.002, duration: 0.6, gain: 0.03, type: 'triangle', when: when + 0.01 });
+      this._tone({ freq: freq / 2, duration: 0.8, gain: 0.025, type: 'sine', when });
     });
+    // Final major chord hit
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq) => {
+      this._tone({ freq, duration: 1.4, gain: 0.055, type: 'triangle', when: 0.72 });
+      this._tone({ freq, duration: 1.1, gain: 0.03, type: 'sine', when: 0.74 });
+    });
+    // Soft celebratory shimmer
+    this._noise({ duration: 0.35, gain: 0.05, frequency: 4200, type: 'highpass', when: 0.02 });
+    this._noise({ duration: 0.8, gain: 0.018, frequency: 6000, type: 'highpass', when: 0.72 });
   }
 
   lose() {

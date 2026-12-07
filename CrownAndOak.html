@@ -1473,6 +1473,63 @@ button:focus-visible {
   background: var(--line);
 }
 
+/* ----------------------------- Confetti ----------------------------- */
+
+.confetti-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.game-over-dialog {
+  position: relative;
+  z-index: 1;
+}
+
+.confetti-piece {
+  position: absolute;
+  top: -12vh;
+  left: var(--confetti-x, 50%);
+  width: var(--confetti-w, 10px);
+  height: var(--confetti-h, 16px);
+  background: var(--confetti-color, #d4af6a);
+  opacity: 0;
+  border-radius: 2px;
+  transform: translate3d(0, -20px, 0) rotate(0deg);
+  animation: confetti-fall var(--confetti-duration, 3200ms) cubic-bezier(0.2, 0.72, 0.25, 1) var(--confetti-delay, 0ms) forwards;
+  will-change: transform, opacity;
+}
+
+.confetti-piece.is-round {
+  border-radius: 999px;
+}
+
+.confetti-piece.is-ribbon {
+  width: var(--confetti-w, 8px);
+  height: var(--confetti-h, 22px);
+  border-radius: 1px;
+}
+
+@keyframes confetti-fall {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -10px, 0) rotate(0deg) scaleY(1);
+  }
+  10% {
+    opacity: 0.96;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--confetti-drift, 40px), 112vh, 0) rotate(var(--confetti-spin, 540deg)) scaleY(0.7);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .confetti-layer { display: none; }
+}
+
 /* ----------------------------- Loading ----------------------------- */
 
 .loading-screen {
@@ -2240,6 +2297,7 @@ button:focus-visible {
 
     <!-- Game over -->
     <div id="gameOverOverlay" class="overlay overlay--center" hidden>
+      <div id="confettiLayer" class="confetti-layer" aria-hidden="true"></div>
       <article class="dialog dialog--compact game-over-dialog" role="dialog" aria-modal="true"
         aria-labelledby="gameOverTitle">
         <div class="game-over-crown" id="gameOverCrown" aria-hidden="true">
@@ -2253,9 +2311,9 @@ button:focus-visible {
         <h2 id="gameOverTitle">White wins</h2>
         <p class="dialog-lede" id="gameOverMessage">A well-played game.</p>
         <div class="game-over-stats">
-          <div><span>White</span><strong id="gameOverWhite">0</strong></div>
+          <div><span id="gameOverWhiteLabel">White</span><strong id="gameOverWhite">0</strong></div>
           <div class="game-over-divider"></div>
-          <div><span>Black</span><strong id="gameOverBlack">0</strong></div>
+          <div><span id="gameOverBlackLabel">Black</span><strong id="gameOverBlack">0</strong></div>
           <div class="game-over-divider"></div>
           <div><span>Turns</span><strong id="gameOverTurns">0</strong></div>
         </div>
@@ -58603,11 +58661,22 @@ class SoundManager {
 
   win() {
     this.unlock();
-    const sequence = [392, 523.25, 659.25, 783.99, 1046.5];
-    sequence.forEach((freq, index) => {
-      this._tone({ freq, duration: 0.6, gain: 0.09, type: 'sine', when: index * 0.11 });
-      this._tone({ freq: freq / 2, duration: 0.7, gain: 0.035, type: 'triangle', when: index * 0.11 });
+    // Bright fanfare arpeggio + warm chord bed for a more celebratory win.
+    const fanfare = [392, 523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
+    fanfare.forEach((freq, index) => {
+      const when = index * 0.09;
+      this._tone({ freq, duration: 0.7, gain: 0.085, type: 'sine', when });
+      this._tone({ freq: freq * 1.002, duration: 0.6, gain: 0.03, type: 'triangle', when: when + 0.01 });
+      this._tone({ freq: freq / 2, duration: 0.8, gain: 0.025, type: 'sine', when });
     });
+    // Final major chord hit
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq) => {
+      this._tone({ freq, duration: 1.4, gain: 0.055, type: 'triangle', when: 0.72 });
+      this._tone({ freq, duration: 1.1, gain: 0.03, type: 'sine', when: 0.74 });
+    });
+    // Soft celebratory shimmer
+    this._noise({ duration: 0.35, gain: 0.05, frequency: 4200, type: 'highpass', when: 0.02 });
+    this._noise({ duration: 0.8, gain: 0.018, frequency: 6000, type: 'highpass', when: 0.72 });
   }
 
   lose() {
@@ -59411,12 +59480,13 @@ function bindRoomControls() {
 
 const supabaseClient = getSupabaseClient();
 
-if (globalThis.supabase?.createClient) {
+
   globalThis.__CROWN_OAK_SUPABASE_CONFIG__ = SUPABASE_CONFIG;
   if (supabaseClient) authenticatePlayer(supabaseClient);
-}
+
 
 bindRoomControls();
+
 
 
 Object.assign(exports, { SUPABASE_CONFIG, authenticatePlayer, getSupabaseClient, createRoomViaRpc, joinRoomViaRpc, copyRoomCode, normalizeRoomCode, bindRoomControls, getCurrentRoom });
@@ -60687,6 +60757,19 @@ const DIFFICULTY_NOTES = {
 const $ = (selector) => document.querySelector(selector);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const capitalize = (value) => value.charAt(0).toUpperCase() + value.slice(1);
+
+function playerDisplayName(color) {
+  if (ui.mode === 'online') {
+    const myName = (els.onlineNickname?.value || onlinePrefs.nickname || '').trim();
+    if (color === ui.net?.color) return myName || 'You';
+    return ui.net?.opponentNickname || (color === WHITE ? 'White' : 'Black');
+  }
+  if (ui.mode === 'ai') {
+    if (color === HUMAN) return (els.onlineNickname?.value || onlinePrefs.nickname || '').trim() || 'You';
+    return 'Computer';
+  }
+  return color === WHITE ? 'White' : 'Black';
+}
 const ONLINE_SERVER_HINT = $('#onlineServerHint')?.textContent || '';
 
 function getSupabaseConfig() {
@@ -60875,8 +60958,11 @@ const els = {
   gameOverEyebrow: $('#gameOverEyebrow'),
   gameOverMessage: $('#gameOverMessage'),
   gameOverCrown: $('#gameOverCrown'),
+  confettiLayer: $('#confettiLayer'),
   gameOverWhite: $('#gameOverWhite'),
   gameOverBlack: $('#gameOverBlack'),
+  gameOverWhiteLabel: $('#gameOverWhiteLabel'),
+  gameOverBlackLabel: $('#gameOverBlackLabel'),
   gameOverTurns: $('#gameOverTurns'),
   infoMode: $('#infoMode'),
   infoDifficulty: $('#infoDifficulty'),
@@ -61077,7 +61163,7 @@ function updateUI() {
       statusText = 'Online match';
       instruction = 'Open the menu to create or join a room';
     } else if (game.status === 'won') {
-      statusText = game.winner === ui.net.color ? 'You win' : 'Opponent wins';
+      statusText = `${playerDisplayName(game.winner)} wins`;
       instruction = game.winReason;
     } else if (game.status === 'draw') {
       statusText = 'Draw';
@@ -61113,11 +61199,7 @@ function updateUI() {
     statusText = 'Game paused';
     instruction = 'Resume when ready';
   } else if (game.status === 'won') {
-    if (ui.mode === 'ai') {
-      statusText = game.winner === AI_COLOR ? 'Computer wins' : 'You win';
-    } else {
-      statusText = `${capitalize(game.winner)} wins`;
-    }
+    statusText = `${playerDisplayName(game.winner)} wins`;
     instruction = game.winReason;
   } else if (game.status === 'draw') {
     statusText = 'Draw';
@@ -61208,7 +61290,7 @@ function updateUI() {
   els.infoDifficulty.textContent = ui.mode === 'ai' ? difficultyLabel(ui.difficulty)
     : ui.mode === 'online' ? (ui.net?.code ? `Room ${formatRoomCode(ui.net.code)}` : 'No room') : 'Shared table';
   els.infoTurn.textContent = game.status === 'won'
-    ? `${capitalize(game.winner)} won`
+    ? `${playerDisplayName(game.winner)} wins`
     : game.status === 'draw'
       ? 'Draw'
       : playerName;
@@ -61744,30 +61826,33 @@ async function performFullMove(move) {
   scene.setLastMove(game.lastMove);
   updateUI();
 
-  await scene.animateMove(result.move, {
-    onSegmentStart: (segment) => {
-      if (segment.capture !== null) sound.capture();
-      else sound.move();
-      if (segment.promoted) {
-        window.setTimeout(() => {
-          if (token === ui.actionToken) sound.promote();
-        }, 340);
-      }
-    },
-  });
+  try {
+    await scene.animateMove(result.move, {
+      onSegmentStart: (segment) => {
+        if (segment.capture !== null) sound.capture();
+        else sound.move();
+        if (segment.promoted) {
+          window.setTimeout(() => {
+            if (token === ui.actionToken) sound.promote();
+          }, 340);
+        }
+      },
+    });
 
-  if (token !== ui.actionToken) return;
+    if (token !== ui.actionToken) return;
 
-  scene.setLastMove(game.lastMove);
-  ui.busy = false;
-  clearSelection();
-  updateUI();
+    scene.setLastMove(game.lastMove);
+    clearSelection();
+    updateUI();
 
-  if (game.status !== 'playing') {
-    handleGameOver();
-    return;
+    if (game.status !== 'playing') {
+      handleGameOver();
+      return;
+    }
+    if (isAiTurn()) scheduleAI(120);
+  } finally {
+    if (token === ui.actionToken) ui.busy = false;
   }
-  if (isAiTurn()) scheduleAI(120);
 }
 
 async function performStep(from, to, { awaitAnimation = false } = {}) {
@@ -61880,39 +61965,42 @@ async function performStep(from, to, { awaitAnimation = false } = {}) {
   }
   updateUI();
 
-  await scene.animateStep({
-    from,
-    to,
-    capture: result.capture,
-    promoted: result.promoted,
-  });
+  try {
+    await scene.animateStep({
+      from,
+      to,
+      capture: result.capture,
+      promoted: result.promoted,
+    });
 
-  if (token !== ui.actionToken) return;
+    if (token !== ui.actionToken) return;
 
-  scene.setLastMove(game.lastMove);
-  ui.busy = false;
+    scene.setLastMove(game.lastMove);
 
-  if (result.pending) {
-    ui.selected = to;
-    ui.destinations = getOptionsFor(to);
-    scene.setSelection(to);
-    scene.setDestinations(ui.destinations);
-    sound.select();
+    if (result.pending) {
+      ui.selected = to;
+      ui.destinations = getOptionsFor(to);
+      scene.setSelection(to);
+      scene.setDestinations(ui.destinations);
+      sound.select();
+      updateUI();
+      toast('Capture continues — jump again or tap the final ring', { gold: true });
+      return;
+    }
+
+    clearSelection();
     updateUI();
-    toast('Capture continues — jump again or tap the final ring', { gold: true });
-    return;
-  }
 
-  clearSelection();
-  updateUI();
+    if (game.status !== 'playing') {
+      handleGameOver();
+      return;
+    }
 
-  if (game.status !== 'playing') {
-    handleGameOver();
-    return;
-  }
-
-  if (isAiTurn()) {
-    scheduleAI(120);
+    if (isAiTurn()) {
+      scheduleAI(120);
+    }
+  } finally {
+    if (token === ui.actionToken) ui.busy = false;
   }
 }
 
@@ -61986,31 +62074,34 @@ async function runAI(token) {
   scene.setLastMove(game.lastMove);
   updateUI();
 
-  await scene.animateMove(move, {
-    onSegmentStart: (segment) => {
-      if (segment.capture !== null) sound.capture();
-      else sound.move();
-      if (segment.promoted) {
-        window.setTimeout(() => {
-          if (token === ui.aiToken) sound.promote();
-        }, 340);
-      }
-    },
-  });
+  try {
+    await scene.animateMove(move, {
+      onSegmentStart: (segment) => {
+        if (segment.capture !== null) sound.capture();
+        else sound.move();
+        if (segment.promoted) {
+          window.setTimeout(() => {
+            if (token === ui.aiToken) sound.promote();
+          }, 340);
+        }
+      },
+    });
 
-  if (token !== ui.aiToken) return;
+    if (token !== ui.aiToken) return;
 
-  scene.setLastMove(game.lastMove);
-  ui.busy = false;
-  clearSelection();
-  updateUI();
+    scene.setLastMove(game.lastMove);
+    clearSelection();
+    updateUI();
 
-  if (game.status !== 'playing') {
-    handleGameOver();
-    return;
+    if (game.status !== 'playing') {
+      handleGameOver();
+      return;
+    }
+    if (isAiTurn()) scheduleAI(140);
+    else toast('Your turn', { gold: true });
+  } finally {
+    if (token === ui.aiToken) ui.busy = false;
   }
-  if (isAiTurn()) scheduleAI(140);
-  else toast('Your turn', { gold: true });
 }
 
 function undoMove() {
@@ -62170,8 +62261,40 @@ function resumeGame() {
   scheduleAI(180);
 }
 
+function clearConfetti() {
+  if (els.confettiLayer) els.confettiLayer.innerHTML = '';
+}
+
+function launchConfetti() {
+  const layer = els.confettiLayer;
+  if (!layer) return;
+  clearConfetti();
+  if (window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
+
+  const colors = ['#d9b46a', '#f2e3bf', '#b02631', '#e8d7a8', '#8f6b3d', '#f7f0df', '#c98b3a', '#d45b5b'];
+  const pieces = 110;
+  for (let i = 0; i < pieces; i += 1) {
+    const piece = document.createElement('span');
+    const round = Math.random() > 0.72;
+    const ribbon = !round && Math.random() > 0.55;
+    piece.className = `confetti-piece${round ? ' is-round' : ribbon ? ' is-ribbon' : ''}`;
+    const size = 7 + Math.random() * 8;
+    const height = ribbon ? 18 + Math.random() * 16 : size + Math.random() * 8;
+    piece.style.setProperty('--confetti-x', `${Math.random() * 100}%`);
+    piece.style.setProperty('--confetti-w', `${(round ? size : 6 + Math.random() * 6).toFixed(1)}px`);
+    piece.style.setProperty('--confetti-h', `${height.toFixed(1)}px`);
+    piece.style.setProperty('--confetti-color', colors[i % colors.length]);
+    piece.style.setProperty('--confetti-drift', `${(-90 + Math.random() * 180).toFixed(0)}px`);
+    piece.style.setProperty('--confetti-spin', `${(-720 + Math.random() * 1440).toFixed(0)}deg`);
+    piece.style.setProperty('--confetti-duration', `${2600 + Math.random() * 2200}ms`);
+    piece.style.setProperty('--confetti-delay', `${Math.random() * 700}ms`);
+    layer.appendChild(piece);
+  }
+}
+
 function hideGameOver() {
   els.gameOverOverlay.hidden = true;
+  clearConfetti();
 }
 
 function handleGameOver() {
@@ -62204,6 +62327,8 @@ function handleGameOver() {
     if (game.status === 'playing') return;
     const counts = game.counts;
     const winner = game.winner;
+    if (els.gameOverWhiteLabel) els.gameOverWhiteLabel.textContent = playerDisplayName(WHITE);
+    if (els.gameOverBlackLabel) els.gameOverBlackLabel.textContent = playerDisplayName(BLACK);
     els.gameOverWhite.textContent = String(counts.white);
     els.gameOverBlack.textContent = String(counts.black);
     els.gameOverTurns.textContent = String(Math.max(1, Math.ceil((game.turnNumber - 1) / 2)));
@@ -62213,31 +62338,37 @@ function handleGameOver() {
       els.gameOverEyebrow.textContent = 'A balanced contest';
       els.gameOverTitle.textContent = 'The game is drawn';
       els.gameOverMessage.textContent = `${game.winReason}. The board is level.`;
-    } else if (ui.mode === 'ai') {
-      if (winner === HUMAN) {
+    } else {
+      const winnerName = playerDisplayName(winner);
+      const isLocalSelf = ui.mode === 'online' && winner === ui.net?.color;
+      const isAiWin = ui.mode === 'ai' && winner === HUMAN;
+      const title = (winnerName === 'You') ? 'You win' : `${winnerName} wins`;
+
+      if (isAiWin || isLocalSelf) {
         els.gameOverEyebrow.textContent = 'A fine victory';
-        els.gameOverTitle.textContent = 'You win';
+        els.gameOverTitle.textContent = title;
         els.gameOverMessage.textContent = `${game.winReason}. The table is yours.`;
-      } else {
+      } else if (ui.mode === 'ai') {
         els.gameOverEyebrow.textContent = 'The house prevails';
-        els.gameOverTitle.textContent = 'The computer wins';
+        els.gameOverTitle.textContent = title;
         els.gameOverMessage.textContent = `${game.winReason}. A rematch awaits.`;
-      }
-    } else if (ui.mode === 'online') {
-      if (winner === ui.net?.color) {
-        els.gameOverEyebrow.textContent = 'A fine victory';
-        els.gameOverTitle.textContent = 'You win';
-        els.gameOverMessage.textContent = `${game.winReason}. The table is yours.`;
+      } else if (ui.mode === 'online') {
+        els.gameOverEyebrow.textContent = 'The match is complete';
+        els.gameOverTitle.textContent = title;
+        els.gameOverMessage.textContent = `${game.winReason}. Request a rematch when ready.`;
       } else {
         els.gameOverEyebrow.textContent = 'The match is complete';
-        els.gameOverTitle.textContent = `${capitalize(winner)} wins`;
-        els.gameOverMessage.textContent = `${game.winReason}. Request a rematch when ready.`;
+        els.gameOverTitle.textContent = title;
+        els.gameOverMessage.textContent = `${game.winReason}. Well played.`;
       }
-    } else {
-      els.gameOverEyebrow.textContent = 'The match is complete';
-      els.gameOverTitle.textContent = `${capitalize(winner)} wins`;
-      els.gameOverMessage.textContent = `${game.winReason}. Well played.`;
     }
+
+    const celebrateWin = game.status === 'won' && (
+      ui.mode === 'pvp'
+      || (ui.mode === 'ai' && winner === HUMAN)
+      || (ui.mode === 'online' && winner === ui.net?.color)
+    );
+    if (celebrateWin) launchConfetti();
 
     els.gameOverOverlay.hidden = false;
     ui.dialogOpen = true;
@@ -62272,6 +62403,7 @@ function resetGame({ announce = true, closeOverlays = true } = {}) {
     els.instructionsOverlay.hidden = true;
     els.pauseOverlay.hidden = true;
     els.gameOverOverlay.hidden = true;
+    clearConfetti();
     ui.menuOpen = false;
     ui.dialogOpen = false;
   }

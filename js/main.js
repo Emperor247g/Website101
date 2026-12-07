@@ -1095,17 +1095,22 @@ async function performFullMove(move) {
   updateUI();
 
   try {
-    await scene.animateMove(result.move, {
-      onSegmentStart: (segment) => {
-        if (segment.capture !== null) sound.capture();
-        else sound.move();
-        if (segment.promoted) {
-          window.setTimeout(() => {
-            if (token === ui.actionToken) sound.promote();
-          }, 340);
-        }
-      },
-    });
+    try {
+      await scene.animateMove(result.move, {
+        onSegmentStart: (segment) => {
+          if (segment.capture !== null) sound.capture();
+          else sound.move();
+          if (segment.promoted) {
+            window.setTimeout(() => {
+              if (token === ui.actionToken) sound.promote();
+            }, 340);
+          }
+        },
+      });
+    } catch (error) {
+      console.error('Move animation failed', error);
+      scene.syncBoard(game.board);
+    }
 
     if (token !== ui.actionToken) return;
 
@@ -1234,12 +1239,17 @@ async function performStep(from, to, { awaitAnimation = false } = {}) {
   updateUI();
 
   try {
-    await scene.animateStep({
-      from,
-      to,
-      capture: result.capture,
-      promoted: result.promoted,
-    });
+    try {
+      await scene.animateStep({
+        from,
+        to,
+        capture: result.capture,
+        promoted: result.promoted,
+      });
+    } catch (error) {
+      console.error('Move animation failed', error);
+      scene.syncBoard(game.board);
+    }
 
     if (token !== ui.actionToken) return;
 
@@ -1343,17 +1353,22 @@ async function runAI(token) {
   updateUI();
 
   try {
-    await scene.animateMove(move, {
-      onSegmentStart: (segment) => {
-        if (segment.capture !== null) sound.capture();
-        else sound.move();
-        if (segment.promoted) {
-          window.setTimeout(() => {
-            if (token === ui.aiToken) sound.promote();
-          }, 340);
-        }
-      },
-    });
+    try {
+      await scene.animateMove(move, {
+        onSegmentStart: (segment) => {
+          if (segment.capture !== null) sound.capture();
+          else sound.move();
+          if (segment.promoted) {
+            window.setTimeout(() => {
+              if (token === ui.aiToken) sound.promote();
+            }, 340);
+          }
+        },
+      });
+    } catch (error) {
+      console.error('Move animation failed', error);
+      scene.syncBoard(game.board);
+    }
 
     if (token !== ui.aiToken) return;
 

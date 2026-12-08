@@ -289,34 +289,43 @@ export class CheckersScene {
   }
 
   _frame() {
-    const dt = Math.min(this.clock.getDelta(), 0.05);
-    this.elapsed += dt;
-    this._updateTweens();
-    this._updatePieces(dt);
-    this.highlights.update(this.elapsed);
+    try {
+      const dt = Math.min(this.clock.getDelta(), 0.05);
+      this.elapsed += dt;
+      this._updateTweens();
+      this._updatePieces(dt);
+      this.highlights.update(this.elapsed);
 
-    if (!this.reducedMotion) {
-      this.parallax.x += (this.parallax.targetX - this.parallax.x) * Math.min(1, dt * 3.2);
-      this.parallax.y += (this.parallax.targetY - this.parallax.y) * Math.min(1, dt * 3.2);
-      const idleX = Math.sin(this.elapsed * 0.13) * 0.035;
-      const idleZ = Math.cos(this.elapsed * 0.1) * 0.022;
-      const viewSign = this.viewFlipped ? -1 : 1;
-      this.camera.position.set(
-        this.baseCameraPos.x + viewSign * this.parallax.x * 0.16 + idleX,
-        this.baseCameraPos.y + this.parallax.y * 0.035,
-        this.baseCameraPos.z + viewSign * this.parallax.y * 0.09 + idleZ,
-      );
-      this.camera.lookAt(CAMERA_TARGET);
+      if (!this.reducedMotion) {
+        this.parallax.x += (this.parallax.targetX - this.parallax.x) * Math.min(1, dt * 3.2);
+        this.parallax.y += (this.parallax.targetY - this.parallax.y) * Math.min(1, dt * 3.2);
+        const idleX = Math.sin(this.elapsed * 0.13) * 0.035;
+        const idleZ = Math.cos(this.elapsed * 0.1) * 0.022;
+        const viewSign = this.viewFlipped ? -1 : 1;
+        this.camera.position.set(
+          this.baseCameraPos.x + viewSign * this.parallax.x * 0.16 + idleX,
+          this.baseCameraPos.y + this.parallax.y * 0.035,
+          this.baseCameraPos.z + viewSign * this.parallax.y * 0.09 + idleZ,
+        );
+        this.camera.lookAt(CAMERA_TARGET);
+      }
+
+      this.dust.rotation.y += dt * 0.012;
+      this.dust.position.y = Math.sin(this.elapsed * 0.18) * 0.07;
+
+      if (this.tweens.length || this._shadowsDirty) {
+        this.renderer.shadowMap.needsUpdate = true;
+        this._shadowsDirty = false;
+      }
+      this.renderer.render(this.scene, this.camera);
+    } catch (error) {
+      // Never let a single animation/frame error kill the render loop.
+      if (!this._frameErrorLogged) {
+        this._frameErrorLogged = true;
+        console.error('Render frame error', error);
+      }
+      try { this.renderer.render(this.scene, this.camera); } catch { /* noop */ }
     }
-
-    this.dust.rotation.y += dt * 0.012;
-    this.dust.position.y = Math.sin(this.elapsed * 0.18) * 0.07;
-
-    if (this.tweens.length || this._shadowsDirty) {
-      this.renderer.shadowMap.needsUpdate = true;
-      this._shadowsDirty = false;
-    }
-    this.renderer.render(this.scene, this.camera);
   }
 
   _updatePieces(dt) {
@@ -344,14 +353,38 @@ export class CheckersScene {
 
   _addTween(duration, update, { delay = 0, ease = null } = {}) {
     return new Promise((resolve) => {
-      this.tweens.push({
+      const tween = {
         durationMs: duration * 1000,
         startAt: performance.now() + delay * 1000,
         update,
         ease,
-        resolve,
+        resolve: (value) => {
+          if (tween.done) return;
+          tween.done = true;
+          if (tween.safetyTimer) {
+            window.clearTimeout(tween.safetyTimer);
+            tween.safetyTimer = 0;
+          }
+          resolve(value);
+        },
         done: false,
-      });
+        safetyTimer: 0,
+      };
+
+      // Safety net: if the render loop stalls (background tab/context glitch),
+      // resolve so gameplay never deadlocks.
+      const totalMs = Math.max(0, duration * 1000 + delay * 1000);
+      tween.safetyTimer = window.setTimeout(() => {
+        if (tween.done) return;
+        try {
+          tween.update(1, 1);
+        } catch {
+          // Ignore - we still need to unblock gameplay.
+        }
+        tween.resolve(false);
+      }, totalMs + 1500);
+
+      this.tweens.push(tween);
       this._shadowsDirty = true;
     });
   }
@@ -366,9 +399,15 @@ export class CheckersScene {
       if (elapsed < 0) continue;
       const t = clamp(elapsed / tween.durationMs, 0, 1);
       const eased = tween.ease ? tween.ease(t) : t;
-      tween.update(eased, t);
+      try {
+        tween.update(eased, t);
+      } catch (error) {
+        console.error('Tween update failed', error);
+        tween.resolve(false);
+        finished.push(tween);
+        continue;
+      }
       if (t >= 1) {
-        tween.done = true;
         tween.resolve(true);
         finished.push(tween);
       }
@@ -380,7 +419,6 @@ export class CheckersScene {
     const pending = this.tweens;
     this.tweens = [];
     for (const tween of pending) {
-      tween.done = true;
       tween.resolve(false);
     }
   }

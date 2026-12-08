@@ -1114,6 +1114,8 @@ async function performFullMove(move) {
 
     if (token !== ui.actionToken) return;
 
+    if (token === ui.actionToken) ui.busy = false;
+
     scene.setLastMove(game.lastMove);
     clearSelection();
     updateUI();
@@ -1253,6 +1255,8 @@ async function performStep(from, to, { awaitAnimation = false } = {}) {
 
     if (token !== ui.actionToken) return;
 
+    if (token === ui.actionToken) ui.busy = false;
+
     scene.setLastMove(game.lastMove);
 
     if (result.pending) {
@@ -1262,7 +1266,7 @@ async function performStep(from, to, { awaitAnimation = false } = {}) {
       scene.setDestinations(ui.destinations);
       sound.select();
       updateUI();
-      toast('Capture continues — jump again or tap the final ring', { gold: true });
+      toast('Capture continues - jump again or tap the final ring', { gold: true });
       return;
     }
 
@@ -1371,6 +1375,8 @@ async function runAI(token) {
     }
 
     if (token !== ui.aiToken) return;
+
+    if (token === ui.aiToken) ui.busy = false;
 
     scene.setLastMove(game.lastMove);
     clearSelection();
